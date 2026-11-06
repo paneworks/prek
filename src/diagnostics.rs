@@ -124,7 +124,7 @@ impl Report {
                     None,
                     Some(&rule.id),
                     format!(
-                        "Every touch start on this rule's devices can wait up to the {} ms join window for further fingers; a region limits the wait to its edge strip",
+                        "Every touch start on this rule's devices can wait up to the {} ms join window for further fingers; a region limits the wait to touches that start in it",
                         config.timing.join_window.0
                     ),
                 );
@@ -310,7 +310,7 @@ mod tests {
         };
         let mut config = phone();
         assert!(delayed(&config));
-        config.rules.last_mut().unwrap().region = Some(crate::config::Region {
+        config.rules.last_mut().unwrap().region = Some(crate::config::Region::Edge {
             edge: crate::config::Edge::Bottom,
             depth: crate::config::Distance::Pixels(20.0),
             from: 0.0,

@@ -23,10 +23,30 @@ pub struct Rect {
     pub origin: Point,
     pub size: Point,
 }
-/// Whether a point lies in a rule's edge strip of an output's logical rectangle.
+/// Whether a point lies in a rule's region of an output's logical rectangle.
 fn starts_in(region: &Region, output: Rect, point: Point) -> bool {
     let Rect { origin, size } = output;
-    let (along, across, length, thickness) = match region.edge {
+    let (edge, depth, from, to) = match *region {
+        Region::Edge {
+            edge,
+            depth,
+            from,
+            to,
+        } => (edge, depth, from, to),
+        Region::Inset(inset) => {
+            let (x, y) = match inset {
+                Distance::Pixels(inset) => (inset, inset),
+                Distance::Normalized(fraction) => (fraction * size.x, fraction * size.y),
+                Distance::Millimetres(_) => return false,
+            };
+            return output.contains(point)
+                && point.x - origin.x >= x
+                && origin.x + size.x - point.x >= x
+                && point.y - origin.y >= y
+                && origin.y + size.y - point.y >= y;
+        }
+    };
+    let (along, across, length, thickness) = match edge {
         Edge::Top => (point.x - origin.x, point.y - origin.y, size.x, size.y),
         Edge::Bottom => (
             point.x - origin.x,
@@ -42,15 +62,12 @@ fn starts_in(region: &Region, output: Rect, point: Point) -> bool {
             size.x,
         ),
     };
-    let depth = match region.depth {
+    let depth = match depth {
         Distance::Pixels(depth) => depth,
         Distance::Normalized(fraction) => fraction * thickness,
         Distance::Millimetres(_) => return false,
     };
-    output.contains(point)
-        && across <= depth
-        && along >= region.from * length
-        && along < region.to * length
+    output.contains(point) && across <= depth && along >= from * length && along < to * length
 }
 impl Rect {
     pub fn contains(self, point: Point) -> bool {
@@ -920,7 +937,7 @@ mod tests {
         let input = input(&source, &map, 10);
         let strip = |edge, depth, from, to| {
             let mut rule = rule();
-            rule.region = Some(Region {
+            rule.region = Some(Region::Edge {
                 edge,
                 depth,
                 from,
@@ -977,6 +994,49 @@ mod tests {
         authority.start(&left, input, &[point(10, 1000)]).unwrap();
         error(
             authority.start(&left, input, &[point(100, 1000)]),
+            Rejection::OutsideRegion,
+        );
+    }
+    #[test]
+    fn every_finger_must_start_at_least_the_inset_from_every_output_edge() {
+        let authority = authority();
+        let source = source();
+        let map = mapping();
+        let input = input(&source, &map, 10);
+        let inset = |distance| {
+            let mut rule = rule();
+            rule.region = Some(Region::Inset(distance));
+            rule
+        };
+        // The output is 500x1000 logical pixels; device (x, y) lands at (x / 2, y / 2).
+        let pixels = inset(Distance::Pixels(40.0));
+        let mut permit = authority
+            .start(&pixels, input, &[point(500, 1000)])
+            .unwrap();
+        for outside in [
+            point(60, 1000),
+            point(960, 1000),
+            point(500, 60),
+            point(500, 1960),
+        ] {
+            error(
+                authority.start(&pixels, input, &[outside]),
+                Rejection::OutsideRegion,
+            );
+        }
+        authority
+            .join(&mut permit, &pixels, input, point(80, 80))
+            .unwrap();
+        error(
+            authority.join(&mut permit, &pixels, input, point(70, 1000)),
+            Rejection::OutsideRegion,
+        );
+        let fraction = inset(Distance::Normalized(0.1));
+        authority
+            .start(&fraction, input, &[point(110, 1000)])
+            .unwrap();
+        error(
+            authority.start(&fraction, input, &[point(500, 180)]),
             Rejection::OutsideRegion,
         );
     }

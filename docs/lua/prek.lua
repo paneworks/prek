@@ -213,11 +213,14 @@
 ---@alias prek.Action prek.EventAction|prek.KeysAction|prek.RemapAction|prek.CommandAction|prek.LuaAction
 ---@alias prek.ActionResult prek.EventAction|prek.CommandAction Only these named-handler effects are currently executable.
 
----@class (exact) prek.Region
+---@class (exact) prek.EdgeRegion
 ---@field edge prek.Edge Edge of the mapped output, after its rotation.
 ---@field depth string Strip depth in `px` (logical pixels) or `norm` (fraction of the output across the edge).
 ---@field from? number Default 0; start of the span along the edge, from its top or left end.
 ---@field to? number Default 1; end of the span along the edge.
+---@class (exact) prek.InsetRegion
+---@field inset string Margin kept clear along every edge, in `px` or `norm` (below 0.5, of the output across each edge).
+---@alias prek.Region prek.EdgeRegion|prek.InsetRegion
 
 ---@class (exact) prek.Rule
 ---@field id string
@@ -227,7 +230,7 @@
 ---@field seats? string[]
 ---@field contexts? prek.Context[]
 ---@field scope? prek.Scope Default everywhere.
----@field region? prek.Region Every finger of a touch trigger must start in this edge strip.
+---@field region? prek.Region Every finger of a touch trigger must start in this edge strip, or inside this inset.
 ---@field output? string Explicit output name for keyboard/non-spatial rules; mapping must agree when present.
 ---@field screen? prek.Screen
 ---@field require_keys? prek.Key[]

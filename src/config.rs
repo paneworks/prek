@@ -203,21 +203,88 @@ pub enum Edge {
     Left,
     Right,
 }
-/// A strip along one edge of the mapped output in which every finger must start.
+/// Where on the mapped output every finger must start.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Region {
-    pub edge: Edge,
-    /// Logical pixels, or a fraction of the output's extent across the edge.
-    pub depth: Distance,
-    /// Span along the edge as fractions of its length from its top or left end.
-    #[serde(default)]
-    pub from: f64,
-    #[serde(default = "whole_edge")]
-    pub to: f64,
+#[serde(try_from = "RegionFields", into = "RegionFields")]
+pub enum Region {
+    /// A strip along one edge.
+    Edge {
+        edge: Edge,
+        /// Logical pixels, or a fraction of the output's extent across the edge.
+        depth: Distance,
+        /// Span along the edge as fractions of its length from its top or left end.
+        from: f64,
+        to: f64,
+    },
+    /// The output less a margin along every edge, in logical pixels or a fraction
+    /// of the output's extent across each edge.
+    Inset(Distance),
 }
-fn whole_edge() -> f64 {
-    1.0
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RegionFields {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edge: Option<Edge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    depth: Option<Distance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inset: Option<Distance>,
+}
+impl TryFrom<RegionFields> for Region {
+    type Error = &'static str;
+    fn try_from(fields: RegionFields) -> Result<Self, Self::Error> {
+        match fields {
+            RegionFields {
+                edge: Some(edge),
+                depth: Some(depth),
+                from,
+                to,
+                inset: None,
+            } => Ok(Self::Edge {
+                edge,
+                depth,
+                from: from.unwrap_or(0.0),
+                to: to.unwrap_or(1.0),
+            }),
+            RegionFields {
+                edge: None,
+                depth: None,
+                from: None,
+                to: None,
+                inset: Some(inset),
+            } => Ok(Self::Inset(inset)),
+            _ => Err("a region is an edge and depth with optional from and to, or an inset alone"),
+        }
+    }
+}
+impl From<Region> for RegionFields {
+    fn from(region: Region) -> Self {
+        match region {
+            Region::Edge {
+                edge,
+                depth,
+                from,
+                to,
+            } => Self {
+                edge: Some(edge),
+                depth: Some(depth),
+                from: Some(from),
+                to: Some(to),
+                inset: None,
+            },
+            Region::Inset(inset) => Self {
+                edge: None,
+                depth: None,
+                from: None,
+                to: None,
+                inset: Some(inset),
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -1535,13 +1602,24 @@ fn validate_region(region: &Region, trigger: &Trigger) -> Result<(), String> {
     if !trigger.contains_touch() {
         return Err("a starting region applies only to touch triggers".into());
     }
-    match region.depth {
-        Distance::Pixels(depth) if depth > 0.0 && depth.is_finite() => {}
-        Distance::Normalized(depth) if depth > 0.0 && depth <= 1.0 => {}
-        _ => return Err("depth must be positive px or norm of at most 1".into()),
-    }
-    if !((0.0..1.0).contains(&region.from) && region.from < region.to && region.to <= 1.0) {
-        return Err("from and to must satisfy 0 <= from < to <= 1".into());
+    match *region {
+        Region::Edge {
+            depth, from, to, ..
+        } => {
+            match depth {
+                Distance::Pixels(depth) if depth > 0.0 && depth.is_finite() => {}
+                Distance::Normalized(depth) if depth > 0.0 && depth <= 1.0 => {}
+                _ => return Err("depth must be positive px or norm of at most 1".into()),
+            }
+            if !((0.0..1.0).contains(&from) && from < to && to <= 1.0) {
+                return Err("from and to must satisfy 0 <= from < to <= 1".into());
+            }
+        }
+        Region::Inset(inset) => match inset {
+            Distance::Pixels(inset) if inset > 0.0 && inset.is_finite() => {}
+            Distance::Normalized(inset) if inset > 0.0 && inset < 0.5 => {}
+            _ => return Err("inset must be positive px or norm below 0.5".into()),
+        },
     }
     Ok(())
 }
@@ -1612,17 +1690,42 @@ fn overlaps(a: &Rule, b: &Rule) -> bool {
     true
 }
 fn disjoint(a: &Region, b: &Region) -> bool {
-    if a.edge == b.edge {
-        return a.to <= b.from || b.to <= a.from;
+    match (*a, *b) {
+        (
+            Region::Edge {
+                edge: a_edge,
+                depth: a_depth,
+                from: a_from,
+                to: a_to,
+            },
+            Region::Edge {
+                edge: b_edge,
+                depth: b_depth,
+                from: b_from,
+                to: b_to,
+            },
+        ) => {
+            if a_edge == b_edge {
+                return a_to <= b_from || b_to <= a_from;
+            }
+            let opposite = matches!(
+                (a_edge, b_edge),
+                (Edge::Top, Edge::Bottom)
+                    | (Edge::Bottom, Edge::Top)
+                    | (Edge::Left, Edge::Right)
+                    | (Edge::Right, Edge::Left)
+            );
+            matches!((a_depth, b_depth), (Distance::Normalized(a), Distance::Normalized(b)) if opposite && a + b < 1.0)
+        }
+        // A strip shallower than the inset ends before the inset area begins.
+        (Region::Edge { depth, .. }, Region::Inset(inset))
+        | (Region::Inset(inset), Region::Edge { depth, .. }) => matches!(
+            (depth, inset),
+            (Distance::Pixels(depth), Distance::Pixels(inset))
+                | (Distance::Normalized(depth), Distance::Normalized(inset)) if depth < inset
+        ),
+        (Region::Inset(_), Region::Inset(_)) => false,
     }
-    let opposite = matches!(
-        (a.edge, b.edge),
-        (Edge::Top, Edge::Bottom)
-            | (Edge::Bottom, Edge::Top)
-            | (Edge::Left, Edge::Right)
-            | (Edge::Right, Edge::Left)
-    );
-    matches!((a.depth, b.depth), (Distance::Normalized(a), Distance::Normalized(b)) if opposite && a + b < 1.0)
 }
 
 /// Validation is transactional. The router must acknowledge a neutral/cancelled
@@ -1673,7 +1776,7 @@ mod tests {
         }
     }
     #[test]
-    fn starting_regions_are_touch_edge_strips_in_pixels_or_fractions() {
+    fn starting_regions_are_touch_edge_strips_or_insets_in_pixels_or_fractions() {
         let parse = |region: &str, trigger: &str| {
             Config::parse(&format!(
                 "version = 1\n[policy]\nallowed_devices = ['touch']\n\
@@ -1687,7 +1790,7 @@ mod tests {
         let config = parse("{ edge = 'bottom', depth = '20px' }", swipe).unwrap();
         assert_eq!(
             config.rules[0].region,
-            Some(Region {
+            Some(Region::Edge {
                 edge: Edge::Bottom,
                 depth: Distance::Pixels(20.0),
                 from: 0.0,
@@ -1743,6 +1846,37 @@ mod tests {
                 "{ edge = 'bottom', depth = '20px' }",
                 "{ edge = 'left', depth = '20px' }",
             ),
+        ] {
+            assert!(pair(first, second).is_err(), "{first} {second}");
+        }
+        let config = parse("{ inset = '40px' }", swipe).unwrap();
+        assert_eq!(
+            config.rules[0].region,
+            Some(Region::Inset(Distance::Pixels(40.0)))
+        );
+        assert_eq!(
+            Config::parse(&toml::to_string_pretty(&config).unwrap()).unwrap(),
+            config
+        );
+        parse("{ inset = '0.1norm' }", swipe).unwrap();
+        for region in [
+            "{ inset = '3mm' }",
+            "{ inset = '0.5norm' }",
+            "{ inset = '0px' }",
+            "{ inset = '40px', edge = 'top' }",
+            "{ inset = '40px', from = 0.5 }",
+            "{ from = 0.5 }",
+        ] {
+            assert!(parse(region, swipe).is_err(), "{region}");
+        }
+        pair("{ inset = '40px' }", "{ edge = 'left', depth = '20px' }").unwrap();
+        for (first, second) in [
+            ("{ inset = '40px' }", "{ edge = 'left', depth = '40px' }"),
+            (
+                "{ inset = '40px' }",
+                "{ edge = 'left', depth = '0.01norm' }",
+            ),
+            ("{ inset = '40px' }", "{ inset = '80px' }"),
         ] {
             assert!(pair(first, second).is_err(), "{first} {second}");
         }

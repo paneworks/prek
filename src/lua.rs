@@ -1209,10 +1209,11 @@ return {{version=1,policy={{allow_runtime_rules=true}}}}
             r#"
             local p = require("prek")
             return p.shortcuts.new {
-                p.rules.define { id = "close", devices = {"touch"},
+                p.rules.define { id = "close", devices = {"touch"}, region = { inset = "40px" },
                     trigger = p.triggers.swipe { fingers = 3, direction = "up", travel = "70px", fallback_travel = "0.05norm" },
                     action = p.actions.command { argv = {"phone-window-gestures", "close"} } },
                 p.rules.define { id = "watch", devices = {"touch"}, contexts = {"locked"}, delivery = "observe",
+                    region = { edge = "bottom", depth = "20px" },
                     trigger = p.triggers.swipe { fingers = 2, direction = "down", travel = "70px", fallback_travel = "0.05norm" },
                     action = p.actions.event { name = "watch" } },
                 disable = {"system-rule"},
@@ -1234,6 +1235,21 @@ return {{version=1,policy={{allow_runtime_rules=true}}}}
             vec![crate::config::Context::Locked]
         );
         assert_eq!(overlay.rules[1].delivery, crate::config::Delivery::Observe);
+        assert_eq!(
+            overlay.rules[0].region,
+            Some(crate::config::Region::Inset(
+                crate::config::Distance::Pixels(40.0)
+            ))
+        );
+        assert_eq!(
+            overlay.rules[1].region,
+            Some(crate::config::Region::Edge {
+                edge: crate::config::Edge::Bottom,
+                depth: crate::config::Distance::Pixels(20.0),
+                from: 0.0,
+                to: 1.0,
+            })
+        );
         let key =
             "trigger = p.triggers.key { key = 'KEY_A' }, action = p.actions.event { name = 'x' }";
         for (source, message) in [

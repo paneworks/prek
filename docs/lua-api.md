@@ -997,14 +997,18 @@ rotation. `depth` is in logical pixels (`px`) or a fraction of the output across
 that edge (`norm`, at most 1). `from` and `to` (defaults 0 and 1) select part of
 the edge, measured from its top or left end, so
 `{edge = "top", depth = "20px", to = 0.5}` is the left half of the top edge.
-Every finger, including one that joins later, must start inside the strip;
+`region = {inset = "40px"}` is the rest of the output instead: contacts must
+start at least that far from every edge, in `px` or `norm` (below 0.5, of the
+output across each edge). It leaves edge gestures to whatever owns the edges,
+such as a shell's panels.
+Every finger, including one that joins later, must start inside the region;
 otherwise the rule does not apply and the input passes through. A contact that
-starts where no rule applies is forwarded at once, so rules limited to edges do
-not delay ordinary touches elsewhere on the screen. A region needs
+starts where no rule applies is forwarded at once, so rules limited to a region do
+not delay ordinary touches outside it. A region needs
 verified desktop context and a device mapped to an output. Rules on the same
-edge with spans that do not overlap, or on opposite edges with `norm` depths
-that sum below 1, may share a priority; other overlapping exclusive rules need
-distinct priorities.
+edge with spans that do not overlap, on opposite edges with `norm` depths
+that sum below 1, or a strip shallower than an inset in the same unit, may share
+a priority; other overlapping exclusive rules need distinct priorities.
 
 ### Timing, policy, selector and shape fields
 
