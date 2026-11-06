@@ -121,6 +121,7 @@ return p.config.new{policy={allow_input_events=true,allowed_devices={'keyboard'}
                 kind: SessionKind::User,
             },
             snapshot: Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 1,
                 captured_at: now,

@@ -741,6 +741,7 @@ fn rule_retirement_removes_unsent_offers_and_cancels_delivered_work() {
         seat: "seat0".into(),
     };
     let snapshot = crate::context::Snapshot {
+        focus: None,
         generation: 1,
         revision: 1,
         captured_at: Duration::ZERO,

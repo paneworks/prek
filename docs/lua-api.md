@@ -673,7 +673,8 @@ window; use a new query before making a decision.
 
 | Type | Fields |
 | --- | --- |
-| `Snapshot` | `generation`, `revision`, `captured_at`, `state`, `outputs`. `generation` matches the session fence. |
+| `Snapshot` | `generation`, `revision`, `captured_at`, `state`, `outputs` and, when the compositor reports one focused window, `focus`. `generation` matches the session fence. |
+| `Window` | `app`, `title` (at most 1024 bytes), `fullscreen`, `maximized` of the focused window, from `zwlr_foreign_toplevel_manager_v1` on the session's Wayland socket. |
 | `Binding` | `seat`, `session`, `uid`, `compositor_pid`, `compositor_start`, `kind` (`user` or `greeter`). Identity comes from broker process/logind verification. |
 | `OutputState` | `geometry`, `geometry_generation`, `screen` (`on` or `off`). Geometry comes from `wl_output` and `xdg_output` on the session's Wayland socket; screen state comes from the DRM connector in sysfs. |
 | `Output` | `name`, `pixel_width`, `pixel_height`, `scale`, `origin`, `transform`. Pixel dimensions and scale define logical dimensions; origins use logical desktop coordinates. |
@@ -942,7 +943,7 @@ The returned configuration accepts `version`, `mode`, `timing`, `shape_capture`,
 authoritative, including unknown fields, references, priorities, resource bounds,
 activation keys, permitted seats and source selectors. A rule accepts `id`,
 `enabled`, `priority`, `devices`, `seats`, `contexts`, `scope`, `region`, `output`,
-`screen`, `require_keys`, `keys_throughout`, `layer`, `delivery`,
+`screen`, `window`, `require_keys`, `keys_throughout`, `layer`, `delivery`,
 `trigger` and `action`. Existing defaults and exact units remain in effect.
 
 ### User shortcut files
@@ -1009,6 +1010,19 @@ verified desktop context and a device mapped to an output. Rules on the same
 edge with spans that do not overlap, on opposite edges with `norm` depths
 that sum below 1, or a strip shallower than an inset in the same unit, may share
 a priority; other overlapping exclusive rules need distinct priorities.
+
+### Focused window
+
+`window = {app = "firefox", title = "Docs", fullscreen = false}` limits a rule
+to while the focused window has exactly that app ID, a title containing that
+text, and that fullscreen state; every given field must hold and at least one
+is required. The broker reads the focused window as an ordinary client of the
+session's Wayland socket through `zwlr_foreign_toplevel_manager_v1`, offered by
+wlroots-based compositors, Hyprland, niri and others. Without that protocol, or
+while no single window is activated, a rule with a window condition never
+applies. It is checked when input starts, like a region, and never in the
+console. Rules for different app IDs, or for opposite fullscreen states, may
+share a priority.
 
 ### Timing, policy, selector and shape fields
 

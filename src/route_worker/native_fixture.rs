@@ -226,6 +226,7 @@ fn subscription(
                 kind: SessionKind::User,
             },
             snapshot: Snapshot {
+                focus: None,
                 generation: fence.session,
                 revision,
                 captured_at: monotonic()?,

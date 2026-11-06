@@ -187,6 +187,7 @@ fn refresh(routing: &mut Routing, revision: u64, now: Duration) {
         .authority_mut()
         .update(
             Snapshot {
+                focus: None,
                 generation: 1,
                 revision,
                 captured_at: now,

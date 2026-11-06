@@ -1524,6 +1524,7 @@ mod tests {
                 kind: crate::context::SessionKind::User,
             },
             snapshot: crate::context::Snapshot {
+                focus: None,
                 generation: subscription.fence.session,
                 revision,
                 captured_at: ms(at),

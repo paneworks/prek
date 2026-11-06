@@ -95,6 +95,7 @@ fn owner() -> Subscription {
                 kind: SessionKind::User,
             },
             snapshot: Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 1,
                 captured_at: monotonic().unwrap(),

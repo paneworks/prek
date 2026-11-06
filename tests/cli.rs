@@ -87,6 +87,7 @@ fn routed_replay_cli_checks_downstream_frames_without_opening_recorded_devices()
                     kind: SessionKind::User,
                 },
                 snapshot: Box::new(Snapshot {
+                    focus: None,
                     generation: 1,
                     revision: 1,
                     captured_at: Duration::ZERO,
@@ -303,6 +304,7 @@ fn composed_source_cli_replay_checks_the_public_example_and_stays_unfenced_in_ru
                 kind: SessionKind::User,
             },
             snapshot: Box::new(Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 1,
                 captured_at: Duration::ZERO,
@@ -429,6 +431,7 @@ return p.config.new{{policy={{allow_input_events=true,allowed_devices={{'keys'}}
                 kind: SessionKind::User,
             },
             snapshot: Box::new(Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 1,
                 captured_at: Duration::ZERO,

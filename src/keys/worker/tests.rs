@@ -153,6 +153,7 @@ pub(crate) fn rule(id: &str, action: Action) -> Rule {
         keys_throughout: false,
         layer: None,
         when_mode: None,
+        window: None,
         delivery: Delivery::Observe,
         trigger: Trigger::Key { key: Key(30) },
         action,
@@ -194,6 +195,7 @@ pub(crate) fn context(routing: &mut Routing, at: u64, revision: u64, state: Cont
         .authority_mut()
         .update(
             Snapshot {
+                focus: None,
                 generation: 1,
                 revision,
                 captured_at: ms(at),

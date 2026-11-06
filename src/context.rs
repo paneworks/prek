@@ -2,7 +2,7 @@
 //! This is a state model, not peer authentication: the broker registration
 //! layer must verify a binding before supplying it here.
 use crate::{
-    config::{Action, Context, Distance, Edge, Region, Rule, Scope, Screen},
+    config::{Action, Context, Distance, Edge, Region, Rule, Scope, Screen, WindowMatch},
     gestures::{Mapping, Output, Point, Position},
     input::Source,
 };
@@ -146,6 +146,27 @@ impl OutputState {
         }
     }
 }
+/// The focused window, as the compositor's foreign-toplevel protocol reports it.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Window {
+    pub app: String,
+    pub title: String,
+    pub fullscreen: bool,
+    pub maximized: bool,
+}
+impl Window {
+    fn matches(&self, wanted: &WindowMatch) -> bool {
+        wanted.app.as_ref().is_none_or(|app| *app == self.app)
+            && wanted
+                .title
+                .as_ref()
+                .is_none_or(|title| self.title.contains(title.as_str()))
+            && wanted
+                .fullscreen
+                .is_none_or(|fullscreen| fullscreen == self.fullscreen)
+    }
+}
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
@@ -154,6 +175,9 @@ pub struct Snapshot {
     pub captured_at: Duration,
     pub state: State,
     pub outputs: Vec<OutputState>,
+    /// None when the compositor reports no single focused window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Window>,
 }
 impl Snapshot {
     pub fn validate(&self) -> Result<(), Rejection> {
@@ -201,6 +225,7 @@ pub enum Rejection {
     MixedTargets,
     ScreenState,
     SourceChanged,
+    WindowMismatch,
 }
 impl std::fmt::Display for Rejection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -564,6 +589,7 @@ impl Authority {
                 || rule.output.is_some()
                 || !rule.contexts.contains(&Context::Console)
                 || rule.screen.is_some()
+                || rule.window.is_some()
             {
                 return Err(Rejection::ContextDenied);
             }
@@ -595,6 +621,14 @@ impl Authority {
             )
         {
             return Err(Rejection::Locked);
+        }
+        if let Some(wanted) = &rule.window
+            && !snapshot
+                .focus
+                .as_ref()
+                .is_some_and(|window| window.matches(wanted))
+        {
+            return Err(Rejection::WindowMismatch);
         }
         let output = if let Some(mapping) = mapping {
             let mapped = mapping.output.as_ref().ok_or(Rejection::UnmappedDevice)?;
@@ -859,6 +893,7 @@ mod tests {
     }
     fn snapshot(generation: u64, revision: u64, at: u64) -> Snapshot {
         Snapshot {
+            focus: None,
             generation,
             revision,
             captured_at: ms(at),
@@ -892,6 +927,7 @@ mod tests {
             keys_throughout: false,
             layer: None,
             when_mode: None,
+            window: None,
             delivery: Delivery::Observe,
             trigger: Trigger::Swipe {
                 fingers: 2,
@@ -996,6 +1032,43 @@ mod tests {
             authority.start(&left, input, &[point(100, 1000)]),
             Rejection::OutsideRegion,
         );
+    }
+    #[test]
+    fn a_window_condition_holds_only_for_a_matching_focused_window() {
+        let mut authority = authority();
+        let source = source();
+        let map = mapping();
+        let input = input(&source, &map, 10);
+        let mut rule = rule();
+        rule.window = Some(WindowMatch {
+            app: Some("firefox".into()),
+            title: Some("Docs".into()),
+            fullscreen: Some(false),
+        });
+        error(
+            authority.start(&rule, input, &[point(500, 1000)]),
+            Rejection::WindowMismatch,
+        );
+        for (revision, app, title, fullscreen, admitted) in [
+            (2, "firefox", "Prek Docs", false, true),
+            (3, "firefox", "Prek Docs", true, false),
+            (4, "kitty", "Prek Docs", false, false),
+            (5, "firefox", "Prek", false, false),
+        ] {
+            let mut focused = snapshot(authority.generation(), revision, 5);
+            focused.focus = Some(Window {
+                app: app.into(),
+                title: title.into(),
+                fullscreen,
+                maximized: false,
+            });
+            authority.update(focused, ms(5)).unwrap();
+            let started = authority.start(&rule, input, &[point(500, 1000)]);
+            assert_eq!(started.is_ok(), admitted, "{app} {title} {fullscreen}");
+            if !admitted {
+                error(started, Rejection::WindowMismatch);
+            }
+        }
     }
     #[test]
     fn every_finger_must_start_at_least_the_inset_from_every_output_edge() {

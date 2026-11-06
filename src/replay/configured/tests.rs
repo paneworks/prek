@@ -36,6 +36,7 @@ pub(crate) fn context(seat: &str, generation: u64, revision: u64, at: u64, state
             kind: SessionKind::User,
         },
         snapshot: Box::new(Snapshot {
+            focus: None,
             generation,
             revision,
             captured_at: ms(at),

@@ -2001,6 +2001,7 @@ mod tests {
             unreachable!()
         };
         let snapshot = crate::context::Snapshot {
+            focus: None,
             generation: 1,
             revision: 1,
             captured_at: Duration::ZERO,
@@ -2070,6 +2071,7 @@ mod tests {
             unreachable!()
         };
         let snapshot = crate::context::Snapshot {
+            focus: None,
             generation: 1,
             revision: 1,
             captured_at: Duration::ZERO,
@@ -2271,6 +2273,7 @@ mod tests {
                 kind: crate::context::SessionKind::User,
             },
             snapshot: crate::context::Snapshot {
+                focus: None,
                 generation: 3,
                 revision: 1,
                 captured_at: Duration::ZERO,

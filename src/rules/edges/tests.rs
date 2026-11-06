@@ -398,6 +398,7 @@ fn root_sequence_scope_is_distinct_from_a_normally_completed_child() {
         .authority
         .update(
             Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 1,
                 captured_at: ms(0),

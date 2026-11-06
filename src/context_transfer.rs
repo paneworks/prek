@@ -225,6 +225,7 @@ pub(crate) mod tests {
                     kind: SessionKind::User,
                 },
                 snapshot: Snapshot {
+                    focus: None,
                     generation: 1,
                     revision: 7,
                     captured_at: at,

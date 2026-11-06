@@ -1210,6 +1210,7 @@ return {{version=1,policy={{allow_runtime_rules=true}}}}
             local p = require("prek")
             return p.shortcuts.new {
                 p.rules.define { id = "close", devices = {"touch"}, region = { inset = "40px" },
+                    window = { app = "firefox", fullscreen = false },
                     trigger = p.triggers.swipe { fingers = 3, direction = "up", travel = "70px", fallback_travel = "0.05norm" },
                     action = p.actions.command { argv = {"phone-window-gestures", "close"} } },
                 p.rules.define { id = "watch", devices = {"touch"}, contexts = {"locked"}, delivery = "observe",
@@ -1240,6 +1241,14 @@ return {{version=1,policy={{allow_runtime_rules=true}}}}
             Some(crate::config::Region::Inset(
                 crate::config::Distance::Pixels(40.0)
             ))
+        );
+        assert_eq!(
+            overlay.rules[0].window,
+            Some(crate::config::WindowMatch {
+                app: Some("firefox".into()),
+                title: None,
+                fullscreen: Some(false),
+            })
         );
         assert_eq!(
             overlay.rules[1].region,

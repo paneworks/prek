@@ -3387,6 +3387,7 @@ fn context_free(rule: &Rule) -> bool {
         && rule.contexts.is_empty()
         && rule.scope == Scope::Everywhere
         && rule.region.is_none()
+        && rule.window.is_none()
         && rule.screen.is_none()
         && matches!(rule.action, Action::Event { .. })
 }
@@ -4723,6 +4724,7 @@ mod tests {
     }
     fn snapshot(generation: u64, revision: u64, at: u64) -> Snapshot {
         Snapshot {
+            focus: None,
             generation,
             revision,
             captured_at: ms(at),
@@ -4758,6 +4760,7 @@ mod tests {
             keys_throughout: false,
             layer: None,
             when_mode: None,
+            window: None,
             delivery: Delivery::Buffer,
             trigger: Trigger::Swipe {
                 fingers: 2,

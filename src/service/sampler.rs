@@ -2,7 +2,7 @@
 
 use crate::{
     config::Screen,
-    context::{OutputState, SessionKind, Snapshot, State},
+    context::{OutputState, SessionKind, Snapshot, State, Window},
     gestures::{Output, Point, Transform},
 };
 use std::{
@@ -102,12 +102,23 @@ impl Sampler {
             (SessionKind::User, false) => State::Desktop,
             (SessionKind::Greeter, false) => State::Greeter,
         };
+        let focus = self
+            .display
+            .as_mut()
+            .and_then(crate::display::Watch::focus)
+            .map(|window| Window {
+                app: window.app,
+                title: window.title,
+                fullscreen: window.fullscreen,
+                maximized: window.maximized,
+            });
         let snapshot = Snapshot {
             generation,
             revision,
             captured_at,
             state,
             outputs,
+            focus,
         };
         snapshot.validate().map_err(io::Error::other)?;
         self.active = listed.iter().map(|output| output.name.clone()).collect();

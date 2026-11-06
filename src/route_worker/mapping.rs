@@ -90,6 +90,7 @@ mod tests {
                     kind: crate::context::SessionKind::User,
                 },
                 snapshot: Snapshot {
+                    focus: None,
                     generation: 1,
                     revision: 1,
                     captured_at: Duration::ZERO,

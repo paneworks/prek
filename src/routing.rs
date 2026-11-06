@@ -1620,6 +1620,7 @@ mod tests {
             .authority_mut()
             .update(
                 Snapshot {
+                    focus: None,
                     generation: 1,
                     revision: at + 1,
                     captured_at: ms(at),

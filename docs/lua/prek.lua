@@ -213,6 +213,10 @@
 ---@alias prek.Action prek.EventAction|prek.KeysAction|prek.RemapAction|prek.CommandAction|prek.LuaAction
 ---@alias prek.ActionResult prek.EventAction|prek.CommandAction Only these named-handler effects are currently executable.
 
+---@class (exact) prek.WindowMatch
+---@field app? string Exact app ID of the focused window.
+---@field title? string Text its title contains.
+---@field fullscreen? boolean
 ---@class (exact) prek.EdgeRegion
 ---@field edge prek.Edge Edge of the mapped output, after its rotation.
 ---@field depth string Strip depth in `px` (logical pixels) or `norm` (fraction of the output across the edge).
@@ -233,6 +237,7 @@
 ---@field region? prek.Region Every finger of a touch trigger must start in this edge strip, or inside this inset.
 ---@field output? string Explicit output name for keyboard/non-spatial rules; mapping must agree when present.
 ---@field screen? prek.Screen
+---@field window? prek.WindowMatch The focused window must match; never in the console.
 ---@field require_keys? prek.Key[]
 ---@field keys_throughout? boolean Default false.
 ---@field layer? string Declared layer ID.
@@ -320,6 +325,12 @@
 ---@field captured_at prek.MonotonicTime
 ---@field state prek.State
 ---@field outputs prek.OutputState[]
+---@field focus? prek.Window Absent when the compositor reports no single focused window.
+---@class (exact) prek.Window
+---@field app string The window's app ID.
+---@field title string At most 1024 bytes of its title.
+---@field fullscreen boolean
+---@field maximized boolean
 ---@class (exact) prek.Binding
 ---@field seat string
 ---@field session string

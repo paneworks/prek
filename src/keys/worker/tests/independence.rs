@@ -756,6 +756,7 @@ fn pending_touch_without_a_key_dependency_does_not_hold_keyboard_output() {
         .authority_mut()
         .update(
             Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 2,
                 captured_at: ms(0),

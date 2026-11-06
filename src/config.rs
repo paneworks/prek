@@ -873,6 +873,9 @@ pub struct Rule {
     pub output: Option<String>,
     #[serde(default)]
     pub screen: Option<Screen>,
+    /// Conditions on the focused window.
+    #[serde(default)]
+    pub window: Option<WindowMatch>,
     #[serde(default)]
     pub require_keys: Vec<Key>,
     #[serde(default)]
@@ -886,6 +889,19 @@ pub struct Rule {
     pub delivery: Delivery,
     pub trigger: Trigger,
     pub action: Action,
+}
+
+/// What the focused window must be: its exact app ID, text its title contains,
+/// and whether it is fullscreen. Every given field must hold.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowMatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullscreen: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -1309,6 +1325,10 @@ impl Config {
                 validate_region(region, &rule.trigger)
                     .map_err(|message| ConfigError(format!("{prefix}.region: {message}")))?;
             }
+            if let Some(window) = &rule.window {
+                validate_window(window)
+                    .map_err(|message| ConfigError(format!("{prefix}.window: {message}")))?;
+            }
             validate_trigger(&rule.trigger, &shapes, 0)
                 .map_err(|message| ConfigError(format!("{prefix}.trigger: {message}")))?;
             validate_action(&rule.action)
@@ -1426,6 +1446,7 @@ impl Config {
                     keys_throughout: false,
                     layer: None,
                     when_mode: None,
+                    window: None,
                     delivery: Delivery::Observe,
                     trigger: Trigger::ButtonTaps {
                         key: Key(115),
@@ -1623,6 +1644,17 @@ fn validate_region(region: &Region, trigger: &Trigger) -> Result<(), String> {
     }
     Ok(())
 }
+fn validate_window(window: &WindowMatch) -> Result<(), String> {
+    if *window == WindowMatch::default() {
+        return Err("a window condition needs app, title or fullscreen".into());
+    }
+    for text in [&window.app, &window.title].into_iter().flatten() {
+        if text.is_empty() || text.len() > 1024 || text.chars().any(char::is_control) {
+            return Err("app and title must be 1 to 1024 bytes without control characters".into());
+        }
+    }
+    Ok(())
+}
 pub(crate) fn validate_action(action: &Action) -> Result<(), String> {
     match action {
         Action::Lua { handler, requires }
@@ -1675,6 +1707,13 @@ fn overlaps(a: &Rule, b: &Rule) -> bool {
         return false;
     }
     if a.screen.is_some() && b.screen.is_some() && a.screen != b.screen {
+        return false;
+    }
+    // One focused window cannot have two app IDs or be both fullscreen and not.
+    if let (Some(a), Some(b)) = (&a.window, &b.window)
+        && (a.app.is_some() && b.app.is_some() && a.app != b.app
+            || a.fullscreen.is_some() && b.fullscreen.is_some() && a.fullscreen != b.fullscreen)
+    {
         return false;
     }
     if let (Some(a), Some(b)) = (a.trigger.fingers(), b.trigger.fingers())
@@ -1890,6 +1929,71 @@ mod tests {
         );
     }
     #[test]
+    fn window_conditions_parse_and_separate_rules_for_different_apps() {
+        let rules = |first: &str, second: &str| {
+            let rule = |id: &str, window: &str| {
+                format!(
+                    "[[rules]]\nid = '{id}'\ndevices = ['touch']\ncontexts = ['desktop']\n\
+                     delivery = 'buffer'\nwindow = {window}\n\
+                     trigger = {{ kind = 'swipe', fingers = 3, direction = 'up', \
+                     travel = '70px', fallback_travel = '0.05norm' }}\n\
+                     action = {{ kind = 'event', name = '{id}' }}\n"
+                )
+            };
+            Config::parse(&format!(
+                "version = 1\n[policy]\nallowed_devices = ['touch']\n[devices.touch]\n\
+                 name = 'Touch'\n{}{}",
+                rule("a", first),
+                rule("b", second)
+            ))
+        };
+        let config = rules(
+            "{ app = 'firefox', title = 'Docs', fullscreen = false }",
+            "{ app = 'kitty' }",
+        )
+        .unwrap();
+        assert_eq!(
+            config.rules[0].window,
+            Some(WindowMatch {
+                app: Some("firefox".into()),
+                title: Some("Docs".into()),
+                fullscreen: Some(false),
+            })
+        );
+        assert_eq!(
+            Config::parse(&toml::to_string_pretty(&config).unwrap()).unwrap(),
+            config
+        );
+        rules("{ fullscreen = true }", "{ fullscreen = false }").unwrap();
+        for (first, second) in [
+            ("{ app = 'firefox' }", "{ app = 'firefox' }"),
+            ("{ app = 'firefox' }", "{ title = 'Docs' }"),
+            (
+                "{ app = 'firefox' }",
+                "{ app = 'kitty', fullscreen = true }",
+            ),
+        ] {
+            let overlapping = rules(first, second);
+            if first.contains("firefox") && second.contains("kitty") {
+                overlapping.unwrap();
+            } else {
+                assert!(overlapping.is_err(), "{first} {second}");
+            }
+        }
+        for window in [
+            "{}",
+            "{ app = '' }",
+            "{ title = \"a\\nb\" }",
+            "{ app = 'firefox', class = 'x' }",
+        ] {
+            let error = rules(window, "{ app = 'other' }").unwrap_err();
+            assert!(
+                error.0.contains("window") || error.0.contains("unknown"),
+                "{window}: {error:?}"
+            );
+        }
+    }
+    #[test]
     fn t02_nested_unknown_fields_are_rejected() {
         assert!(Config::parse("version=1\n[devices.keyboard]\nname='test'\nextra=true").is_err());
     }
@@ -1971,6 +2075,7 @@ mod tests {
             keys_throughout: false,
             layer: None,
             when_mode: None,
+            window: None,
             delivery: Delivery::Reserve,
             trigger: Trigger::TouchTaps {
                 fingers: 1,

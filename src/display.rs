@@ -3,8 +3,9 @@
 //!
 //! [`outputs`] speaks the Wayland wire protocol directly: core `wl_display`,
 //! `wl_registry`, `wl_callback` and `wl_output`, plus the standard
-//! `zxdg_output_manager_v1`. [`screen_on`] reads a connector's `enabled` and
-//! `dpms` attributes.
+//! `zxdg_output_manager_v1`. A [`Watch`] also follows the focused window through
+//! `zwlr_foreign_toplevel_manager_v1` where the compositor offers it.
+//! [`screen_on`] reads a connector's `enabled` and `dpms` attributes.
 
 use nix::{
     errno::Errno,
@@ -35,9 +36,19 @@ const CONNECT_RETRY: Duration = Duration::from_millis(5);
 const DISPLAY: u32 = 1;
 const OUTPUT_INTERFACE: &str = "wl_output";
 const MANAGER_INTERFACE: &str = "zxdg_output_manager_v1";
+const TOPLEVEL_INTERFACE: &str = "zwlr_foreign_toplevel_manager_v1";
 const OUTPUT_VERSION: u32 = 4;
 const XDG_VERSION: u32 = 3;
+const TOPLEVEL_VERSION: u32 = 3;
 const MODE_CURRENT: u32 = 0x1;
+const MAX_TOPLEVELS: usize = 1024;
+/// Bytes of a window's app ID or title that are kept.
+const MAX_WINDOW_TEXT: usize = 1024;
+/// Object IDs from here up are allocated by the compositor.
+const SERVER_ID_START: u32 = 0xff00_0000;
+const STATE_MAXIMIZED: u32 = 0;
+const STATE_ACTIVATED: u32 = 2;
+const STATE_FULLSCREEN: u32 = 3;
 
 /// One compositor output in logical and pixel coordinates.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +63,15 @@ pub struct Output {
     pub pixel_height: i32,
     pub transform: u32,
     pub scale: i32,
+}
+
+/// A toplevel window as the compositor's foreign-toplevel protocol reports it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Toplevel {
+    pub app: String,
+    pub title: String,
+    pub fullscreen: bool,
+    pub maximized: bool,
 }
 
 /// Connects to the Wayland display socket at the absolute path `socket` and
@@ -101,10 +121,17 @@ impl Watch {
         Err(invalid("compositor outputs kept changing"))
     }
     /// Delivers the events the compositor already sent, without waiting;
-    /// whether an output or the output manager changed since [`Watch::outputs`].
+    /// whether an output or the output manager changed since [`Watch::outputs`],
+    /// or the focused window since [`Watch::focus`].
     pub fn receive(&mut self) -> io::Result<bool> {
         self.client.receive()?;
-        Ok(self.client.changed)
+        Ok(self.client.changed || self.client.window_changed)
+    }
+    /// The one activated window, or none when the compositor does not offer
+    /// foreign toplevels or no single window is activated.
+    pub fn focus(&mut self) -> Option<Toplevel> {
+        self.client.window_changed = false;
+        self.client.focused()
     }
 }
 impl AsFd for Watch {
@@ -261,6 +288,14 @@ impl Message {
     fn int(self, value: i32) -> Self {
         self.uint(value as u32)
     }
+    #[cfg(test)]
+    fn array(self, values: &[u32]) -> Self {
+        values
+            .iter()
+            .fold(self.uint(values.len() as u32 * 4), |message, value| {
+                message.uint(*value)
+            })
+    }
     fn string(mut self, value: &str) -> Self {
         self = self.uint(value.len() as u32 + 1);
         self.bytes.extend_from_slice(value.as_bytes());
@@ -318,6 +353,35 @@ impl<'a> Args<'a> {
             .map(Some)
             .map_err(|_| invalid("Wayland string is not UTF-8"))
     }
+    /// A string of any length the message holds, cut to `keep` bytes on a
+    /// character boundary; invalid UTF-8 is replaced rather than refused.
+    fn text(&mut self, keep: usize) -> io::Result<String> {
+        let bytes = self.bytes()?;
+        let text = String::from_utf8_lossy(bytes.strip_suffix(&[0]).unwrap_or(&bytes));
+        let mut end = text.len().min(keep);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        Ok(text[..end].to_owned())
+    }
+    /// A `wl_array` of 32-bit values.
+    fn array(&mut self) -> io::Result<Vec<u32>> {
+        let bytes = self.bytes()?;
+        if !bytes.len().is_multiple_of(4) {
+            return Err(invalid("Wayland array is not of 32-bit values"));
+        }
+        Ok(bytes.chunks_exact(4).map(|value| word(value, 0)).collect())
+    }
+    fn bytes(&mut self) -> io::Result<Vec<u8>> {
+        let length = self.uint()? as usize;
+        let padded = length.next_multiple_of(4);
+        let bytes = self
+            .body
+            .get(self.offset..self.offset + padded)
+            .ok_or_else(|| invalid("truncated Wayland array"))?;
+        self.offset += padded;
+        Ok(bytes[..length].to_vec())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -327,7 +391,17 @@ enum Object {
     Manager,
     Output(u32),
     XdgOutput(u32),
+    ToplevelManager,
+    Toplevel,
     Released,
+}
+
+/// A window's state as last completed by `done`, and as since announced.
+#[derive(Clone, Default)]
+struct Window {
+    pending: Toplevel,
+    pending_activated: bool,
+    current: Option<(Toplevel, bool)>,
 }
 
 /// Properties of one bound output collected from its events.
@@ -410,6 +484,10 @@ struct Client {
     pending: BTreeMap<u32, Pending>,
     synced: Option<u32>,
     changed: bool,
+    toplevel_global: Option<(u32, u32)>,
+    toplevel_manager: Option<u32>,
+    windows: BTreeMap<u32, Window>,
+    window_changed: bool,
 }
 impl Client {
     fn new(stream: UnixStream, until: Instant) -> Self {
@@ -429,6 +507,10 @@ impl Client {
             pending: BTreeMap::new(),
             synced: None,
             changed: false,
+            toplevel_global: None,
+            toplevel_manager: None,
+            windows: BTreeMap::new(),
+            window_changed: false,
         }
     }
     fn create(&mut self, object: Object) -> u32 {
@@ -568,6 +650,68 @@ impl Client {
         for (global, version) in std::mem::take(&mut self.globals) {
             self.bind_output(global, version)?;
         }
+        self.bind_toplevels();
+        Ok(())
+    }
+    fn bind_toplevels(&mut self) {
+        let Some((global, version)) = self.toplevel_global else {
+            return;
+        };
+        if self.toplevel_manager.is_some() {
+            return;
+        }
+        let manager = self.create(Object::ToplevelManager);
+        self.queue(
+            Message::new(self.registry, 0)
+                .uint(global)
+                .string(TOPLEVEL_INTERFACE)
+                .uint(version.min(TOPLEVEL_VERSION))
+                .uint(manager),
+        );
+        self.toplevel_manager = Some(manager);
+    }
+    /// The one window whose last completed state is activated.
+    fn focused(&self) -> Option<Toplevel> {
+        let mut activated = self
+            .windows
+            .values()
+            .filter_map(|window| window.current.as_ref())
+            .filter(|(_, activated)| *activated);
+        match (activated.next(), activated.next()) {
+            (Some((toplevel, _)), None) => Some(toplevel.clone()),
+            _ => None,
+        }
+    }
+    /// Forgets every window, as when the compositor withdraws the protocol.
+    fn drop_windows(&mut self) {
+        let before = self.focused();
+        self.windows.clear();
+        self.toplevel_manager = None;
+        self.window_changed |= before.is_some();
+    }
+    fn toplevel_event(&mut self, object: u32, opcode: u16, mut args: Args<'_>) -> io::Result<()> {
+        let before = self.focused();
+        let Some(window) = self.windows.get_mut(&object) else {
+            return Ok(());
+        };
+        match opcode {
+            0 => window.pending.title = args.text(MAX_WINDOW_TEXT)?,
+            1 => window.pending.app = args.text(MAX_WINDOW_TEXT)?,
+            4 => {
+                let states = args.array()?;
+                window.pending.maximized = states.contains(&STATE_MAXIMIZED);
+                window.pending.fullscreen = states.contains(&STATE_FULLSCREEN);
+                window.pending_activated = states.contains(&STATE_ACTIVATED);
+            }
+            5 => window.current = Some((window.pending.clone(), window.pending_activated)),
+            6 => {
+                self.windows.remove(&object);
+                self.objects.remove(&object);
+                self.queue(Message::new(object, 7));
+            }
+            _ => return Ok(()),
+        }
+        self.window_changed |= self.focused() != before;
         Ok(())
     }
     fn bind_output(&mut self, global: u32, version: u32) -> io::Result<()> {
@@ -627,7 +771,7 @@ impl Client {
                 }
                 1 => {
                     let id = args.uint()?;
-                    if self.objects.remove(&id).is_some() {
+                    if self.objects.remove(&id).is_some() && id < SERVER_ID_START {
                         self.free.push(id);
                     }
                     Ok(())
@@ -667,10 +811,37 @@ impl Client {
                 }
                 None => Ok(()),
             },
+            (Object::ToplevelManager, 0) => {
+                let id = args.uint()?;
+                if id < SERVER_ID_START {
+                    return Err(invalid("compositor announced a window with a client ID"));
+                }
+                // Windows past the limit are ignored until they close.
+                if self.windows.len() < MAX_TOPLEVELS {
+                    self.objects.insert(id, Object::Toplevel);
+                    self.windows.insert(id, Window::default());
+                } else {
+                    self.objects.insert(id, Object::Released);
+                }
+                Ok(())
+            }
+            (Object::ToplevelManager, 1) => {
+                self.objects.remove(&object);
+                self.drop_windows();
+                Ok(())
+            }
+            (Object::Toplevel, opcode) => self.toplevel_event(object, opcode, args),
             _ => Ok(()),
         }
     }
     fn global(&mut self, name: u32, interface: &str, version: u32) -> io::Result<()> {
+        if interface == TOPLEVEL_INTERFACE && version > 0 {
+            self.toplevel_global = Some((name, version));
+            if self.bound.is_some() {
+                self.bind_toplevels();
+            }
+            return Ok(());
+        }
         if interface != OUTPUT_INTERFACE && interface != MANAGER_INTERFACE {
             return Ok(());
         }
@@ -692,6 +863,14 @@ impl Client {
         Ok(())
     }
     fn global_remove(&mut self, name: u32) {
+        if self
+            .toplevel_global
+            .is_some_and(|(global, _)| global == name)
+        {
+            self.toplevel_global = None;
+            self.drop_windows();
+            return;
+        }
         if self.bound.is_none() {
             self.globals.retain(|(global, _)| *global != name);
             if self.manager.is_some_and(|(global, _)| global == name) {
@@ -766,6 +945,26 @@ mod tests {
 
     const MANAGER_GLOBAL: u32 = 50;
     const SEAT_GLOBAL: u32 = 60;
+    const TOPLEVEL_GLOBAL: u32 = 80;
+
+    /// A window the fake announces when its toplevel manager is bound.
+    #[derive(Clone)]
+    struct Shown {
+        app: String,
+        title: String,
+        states: Vec<u32>,
+    }
+    fn shown(app: &str, title: &str, states: &[u32]) -> Shown {
+        Shown {
+            app: app.to_owned(),
+            title: title.to_owned(),
+            states: states.to_vec(),
+        }
+    }
+    /// The compositor's ID for the fake's `index`th window.
+    fn handle(index: usize) -> u32 {
+        SERVER_ID_START + index as u32
+    }
 
     fn scratch(label: &str) -> PathBuf {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -823,6 +1022,8 @@ mod tests {
         reply: Reply,
         changes: BTreeMap<u32, Change>,
         stream: Option<std::sync::mpsc::Sender<UnixStream>>,
+        /// With windows, the fake offers foreign toplevels.
+        windows: Option<Vec<Shown>>,
     }
     impl Fake {
         fn new(heads: Vec<Head>) -> Self {
@@ -833,6 +1034,7 @@ mod tests {
                 reply: Reply::Normal,
                 changes: BTreeMap::new(),
                 stream: None,
+                windows: None,
             }
         }
         fn serve(self, listener: UnixListener) -> JoinHandle<Server> {
@@ -852,6 +1054,7 @@ mod tests {
                     syncs: 0,
                     largest_id: 0,
                     released: Vec::new(),
+                    destroyed: Vec::new(),
                 };
                 while let Some((object, opcode, body)) = server.request() {
                     if server.fake.reply == Reply::Silent {
@@ -879,6 +1082,8 @@ mod tests {
         syncs: u32,
         largest_id: u32,
         released: Vec<u32>,
+        /// Window handles the client destroyed after they closed.
+        destroyed: Vec<u32>,
     }
     impl Server {
         fn request(&mut self) -> Option<(u32, u16, Vec<u8>)> {
@@ -944,6 +1149,10 @@ mod tests {
                     self.released.push(object);
                     vec![Message::new(DISPLAY, 1).uint(object)]
                 }
+                (_, 7) if object >= SERVER_ID_START => {
+                    self.destroyed.push(object);
+                    Vec::new()
+                }
                 (_, 0) if object == self.registry => {
                     let global = args.uint().unwrap();
                     let interface = args.string().unwrap().unwrap();
@@ -953,6 +1162,9 @@ mod tests {
                     if global == MANAGER_GLOBAL {
                         self.manager = (id, version);
                         return Vec::new();
+                    }
+                    if global == TOPLEVEL_GLOBAL {
+                        return self.window_events(id);
                     }
                     let index = (global - 1) as usize;
                     self.outputs.insert(id, (index, version));
@@ -990,7 +1202,32 @@ mod tests {
                         .uint(version),
                 );
             }
+            if self.fake.windows.is_some() {
+                events.push(
+                    Message::new(registry, 0)
+                        .uint(TOPLEVEL_GLOBAL)
+                        .string(TOPLEVEL_INTERFACE)
+                        .uint(3),
+                );
+            }
             events
+        }
+        /// Announces every window to the toplevel manager `manager`.
+        fn window_events(&self, manager: u32) -> Vec<Message> {
+            let windows = self.fake.windows.as_deref().unwrap_or_default();
+            windows
+                .iter()
+                .enumerate()
+                .flat_map(|(index, window)| {
+                    [
+                        Message::new(manager, 0).uint(handle(index)),
+                        Message::new(handle(index), 0).string(&window.title),
+                        Message::new(handle(index), 1).string(&window.app),
+                        Message::new(handle(index), 4).array(&window.states),
+                        Message::new(handle(index), 5),
+                    ]
+                })
+                .collect()
         }
         fn output_events(&self, id: u32, index: usize, version: u32) -> Vec<Message> {
             let head = &self.fake.heads[index];
@@ -1150,6 +1387,82 @@ mod tests {
         drop(compositor);
         drop(watch);
         assert_eq!(server.join().unwrap().released.len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_watch_follows_the_focused_window_and_ignores_unfocused_titles() {
+        let (sender, streams) = std::sync::mpsc::channel();
+        let mut fake = Fake::new(panels());
+        fake.stream = Some(sender);
+        fake.windows = Some(vec![
+            shown("kitty", "shell", &[]),
+            shown(
+                "firefox",
+                &"é".repeat(3000),
+                &[STATE_ACTIVATED, STATE_FULLSCREEN],
+            ),
+        ]);
+        let root = scratch("toplevels");
+        let socket = root.join("wayland-0");
+        let server = fake.serve(UnixListener::bind(&socket).unwrap());
+        let until = || Instant::now() + Duration::from_secs(5);
+        let mut watch = Watch::open(&socket, until()).unwrap();
+        let mut compositor = streams.recv().unwrap();
+        assert_eq!(names(&watch.outputs(until()).unwrap()), ["DP-2", "eDP-1"]);
+        let focused = watch.focus().unwrap();
+        assert_eq!(focused.app, "firefox");
+        assert!(focused.fullscreen && !focused.maximized);
+        assert_eq!(focused.title, "é".repeat(MAX_WINDOW_TEXT / 2));
+        assert!(!watch.receive().unwrap());
+        let mut send = |messages: Vec<Message>| {
+            let bytes: Vec<u8> = messages.into_iter().flat_map(Message::finish).collect();
+            compositor.write_all(&bytes).unwrap();
+        };
+        send(vec![
+            Message::new(handle(0), 0).string("vim"),
+            Message::new(handle(0), 5),
+        ]);
+        assert!(!watch.receive().unwrap(), "an unfocused title is no change");
+        send(vec![
+            Message::new(handle(1), 4).array(&[]),
+            Message::new(handle(1), 5),
+            Message::new(handle(0), 4).array(&[STATE_MAXIMIZED, STATE_ACTIVATED]),
+            Message::new(handle(0), 5),
+        ]);
+        assert!(watch.receive().unwrap());
+        let focused = watch.focus().unwrap();
+        assert_eq!(
+            (focused.app.as_str(), focused.title.as_str()),
+            ("kitty", "vim")
+        );
+        assert!(focused.maximized && !focused.fullscreen);
+        assert_eq!(names(&watch.outputs(until()).unwrap()), ["DP-2", "eDP-1"]);
+        send(vec![Message::new(handle(0), 6)]);
+        assert!(watch.receive().unwrap());
+        assert_eq!(watch.focus(), None);
+        assert_eq!(watch.outputs(until()).unwrap().len(), 2);
+        drop(watch);
+        assert_eq!(server.join().unwrap().destroyed, [handle(0)]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_compositor_without_foreign_toplevels_reports_no_focused_window() {
+        let root = scratch("no-toplevels");
+        let socket = root.join("wayland-0");
+        let server = Fake::new(panels()).serve(UnixListener::bind(&socket).unwrap());
+        let until = || Instant::now() + Duration::from_secs(5);
+        let mut watch = Watch::open(&socket, until()).unwrap();
+        assert_eq!(watch.outputs(until()).unwrap().len(), 2);
+        assert_eq!(watch.focus(), None);
+        drop(watch);
+        let binds = server.join().unwrap().binds;
+        assert!(
+            binds
+                .iter()
+                .all(|(interface, _)| interface != TOPLEVEL_INTERFACE)
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

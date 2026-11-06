@@ -105,6 +105,7 @@ fn configured_touch_delivery(fingers: u16) {
         .authority_mut()
         .update(
             Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 1,
                 captured_at: time,

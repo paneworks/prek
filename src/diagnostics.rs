@@ -205,6 +205,7 @@ mod tests {
             keys_throughout: false,
             layer: None,
             when_mode: None,
+            window: None,
             delivery: crate::config::Delivery::Buffer,
             trigger: Trigger::Swipe {
                 fingers: 3,

@@ -47,6 +47,7 @@ fn subscription(now: Duration) -> worker::Subscription {
                 kind: context::SessionKind::User,
             },
             snapshot: context::Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 1,
                 captured_at: now,

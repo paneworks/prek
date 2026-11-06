@@ -235,6 +235,7 @@ fn configured_mode(
         .authority
         .update(
             Snapshot {
+                focus: None,
                 generation: 1,
                 revision: 1,
                 captured_at: Duration::ZERO,
