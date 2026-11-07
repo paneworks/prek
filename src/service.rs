@@ -2326,6 +2326,7 @@ mod tests {
                     },
                 },
                 output: None,
+                window: None,
             }),
         }
     }

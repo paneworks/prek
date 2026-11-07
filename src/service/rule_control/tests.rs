@@ -349,6 +349,7 @@ fn lua_offer_capabilities_are_rechecked_before_a_grant() {
         },
         evidence: crate::rules::Evidence::Key { down: true },
         output: Some("fixture-output".into()),
+        window: None,
     };
     ledger.offer(&event, &snapshot, Duration::ZERO).unwrap();
     let offer = &ledger.pending[&(1, 1)];
@@ -776,6 +777,7 @@ fn rule_retirement_removes_unsent_offers_and_cancels_delivered_work() {
         action: Action::Event { name: "a".into() },
         evidence: crate::rules::Evidence::Key { down: true },
         output: None,
+        window: None,
     };
     let mut outgoing = VecDeque::from([
         Reply::Dispatch {

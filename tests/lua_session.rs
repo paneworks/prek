@@ -1666,6 +1666,7 @@ return p.config.new{rules={p.rules.define{id='exact',trigger=p.triggers.key{key=
         action,
         evidence: Evidence::Taps { count: 3 },
         output: None,
+        window: None,
     });
     session
         .notify(
@@ -1935,6 +1936,7 @@ return p.config.new{rules={p.rules.define{id='touch-rule',trigger=p.triggers.key
         action,
         evidence: Evidence::Key { down: true },
         output: Some(path.to_str().unwrap().into()),
+        window: None,
     });
     executor
         .offer(fence(1), event.clone(), monotonic().unwrap())

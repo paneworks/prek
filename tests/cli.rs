@@ -279,6 +279,7 @@ fn composed_source_cli_replay_checks_the_public_example_and_stays_unfenced_in_ru
                 .collect(),
         },
         output: None,
+        window: None,
     };
     let Record::Device { mut device, .. } = serde_json::from_str::<Record>(
         String::from_utf8(recording())
@@ -417,6 +418,7 @@ return p.config.new{{policy={{allow_input_events=true,allowed_devices={{'keys'}}
             data: serde_json::json!({"calls":2}),
         },
         output: None,
+        window: None,
     };
     let mut records = vec![
         Record::Header { version: 1 },
@@ -712,6 +714,7 @@ fn t33_configured_mouse_shape_cli_replay_checks_a_hand_written_outcome() {
             },
         },
         output: None,
+        window: None,
     };
     let config_path = directory.0.join("shape.toml");
     fs::write(&config_path, toml::to_string_pretty(&config).unwrap()).unwrap();
@@ -933,6 +936,7 @@ fn t42_configured_sequence_cli_replay_matches_a_hand_written_outcome() {
             ],
         },
         output: None,
+        window: None,
     };
     let mut bytes = Vec::new();
     write_record(&mut bytes, &Record::Header { version: 1 }).unwrap();
@@ -1597,6 +1601,7 @@ fn t05_configured_cli_replay_checks_rules_without_device_access() {
                 },
                 evidence: Evidence::Taps { count: 2 },
                 output: None,
+                window: None,
             }],
         },
     )

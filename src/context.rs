@@ -249,6 +249,8 @@ pub struct Permit {
     scope: Scope,
     mapping_generation: Option<u64>,
     starts: Vec<Point>,
+    /// The focused window when input started.
+    window: Option<Window>,
 }
 impl Permit {
     pub(crate) fn retained_heap_bytes(&self) -> usize {
@@ -258,6 +260,10 @@ impl Permit {
                 .output
                 .as_ref()
                 .map_or(0, |output| output.geometry.name.capacity())
+            + self
+                .window
+                .as_ref()
+                .map_or(0, |window| window.app.capacity() + window.title.capacity())
     }
     pub fn generation(&self) -> u64 {
         self.generation
@@ -267,6 +273,9 @@ impl Permit {
     }
     pub fn output(&self) -> Option<&OutputState> {
         self.output.as_ref()
+    }
+    pub fn window(&self) -> Option<&Window> {
+        self.window.as_ref()
     }
     pub fn scope(&self) -> Scope {
         self.scope
@@ -601,6 +610,7 @@ impl Authority {
                 scope: rule.scope,
                 mapping_generation: None,
                 starts: Vec::new(),
+                window: None,
             });
         }
         let snapshot = self.fresh(at)?;
@@ -698,6 +708,7 @@ impl Authority {
             scope: rule.scope,
             mapping_generation: mapping.map(|mapping| mapping.generation),
             starts: points,
+            window: snapshot.focus.clone(),
         })
     }
     /// Check again immediately before dispatch, and whenever another finger joins.

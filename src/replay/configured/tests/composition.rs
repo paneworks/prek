@@ -197,6 +197,7 @@ fn held_touch_nested_steps_run_real_timer_callbacks_without_a_second_frame() {
             ],
         },
         output: Some("replay-output".into()),
+        window: None,
     };
     assert_eq!(replay.events(), std::slice::from_ref(&expected));
     replay

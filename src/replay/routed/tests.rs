@@ -444,6 +444,7 @@ fn actual_source_bound_composed_callbacks_consume_all_raw_groups_before_one_disp
                 .collect(),
         },
         output: None,
+        window: None,
     };
     assert_eq!(
         replay.outcomes(),
@@ -802,6 +803,7 @@ fn held_touch_nested_callbacks_consume_the_whole_stream_on_a_recorded_timer() {
             ],
         },
         output: Some("replay-output".into()),
+        window: None,
     };
     replay
         .push(Record::Expected {

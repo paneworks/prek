@@ -21,9 +21,10 @@ pub const MAX_RUNNING: usize = 8;
 const MAX_PENDING: usize = 64;
 const MAX_GESTURES: usize = 4096;
 
-/// Environment describing a matched gesture to the commands it runs. Touch
-/// coordinates are in `PREK_SPACE`; a swipe or pan starts at its centroid
-/// minus its travel. A sequence describes its final step.
+/// Environment describing a matched gesture to the commands it runs: its rule,
+/// output and the window focused when it started. Touch coordinates are in
+/// `PREK_SPACE`; a swipe or pan starts at its centroid minus its travel. A
+/// sequence describes its final step.
 fn gesture_environment(event: &Event) -> Vec<(&'static str, String)> {
     use crate::{gestures::TouchGesture, rules::Evidence};
     fn name(value: &impl serde::Serialize) -> String {
@@ -36,6 +37,7 @@ fn gesture_environment(event: &Event) -> Vec<(&'static str, String)> {
         rule,
         output,
         evidence,
+        window,
         ..
     } = event
     else {
@@ -44,6 +46,11 @@ fn gesture_environment(event: &Event) -> Vec<(&'static str, String)> {
     let mut environment = vec![("PREK_RULE", rule.clone())];
     if let Some(output) = output {
         environment.push(("PREK_OUTPUT", output.clone()));
+    }
+    if let Some(window) = window {
+        environment.push(("PREK_APP_ID", window.app.clone()));
+        environment.push(("PREK_TITLE", window.title.clone()));
+        environment.push(("PREK_FULLSCREEN", window.fullscreen.to_string()));
     }
     let evidence = match evidence {
         Evidence::Sequence { steps } => steps.last().unwrap_or(evidence),
@@ -721,6 +728,7 @@ mod tests {
             action: Action::Command { argv },
             evidence: Evidence::Key { down: true },
             output: None,
+            window: None,
         })
     }
     fn finish(executor: &mut Executor) {
@@ -1099,16 +1107,25 @@ mod tests {
     }
 
     #[test]
-    fn commands_learn_the_gesture_rule_output_and_start_point() {
+    fn commands_learn_the_gesture_rule_output_window_and_start_point() {
         use crate::gestures::{Phase, Point, Space, TouchGesture};
         let mut matched = *event(1, &path());
         let Event::Matched {
-            evidence, output, ..
+            evidence,
+            output,
+            window,
+            ..
         } = &mut matched
         else {
             unreachable!()
         };
         *output = Some("DSI-1".into());
+        *window = Some(Box::new(crate::context::Window {
+            app: "firefox".into(),
+            title: "Prek Docs".into(),
+            fullscreen: true,
+            maximized: false,
+        }));
         *evidence = Evidence::Touch {
             space: Space::Logical,
             gesture: TouchGesture::Pan {
@@ -1126,6 +1143,9 @@ mod tests {
         let expected = [
             ("PREK_RULE", "fixture"),
             ("PREK_OUTPUT", "DSI-1"),
+            ("PREK_APP_ID", "firefox"),
+            ("PREK_TITLE", "Prek Docs"),
+            ("PREK_FULLSCREEN", "true"),
             ("PREK_SPACE", "logical"),
             ("PREK_DIRECTION", "up"),
             ("PREK_FINGERS", "2"),

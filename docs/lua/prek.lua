@@ -425,6 +425,7 @@
 ---@field action prek.Action
 ---@field evidence prek.Evidence Narrow on evidence.kind before accessing variant fields.
 ---@field output? string
+---@field window? prek.Window The window focused when the input started.
 ---@class (exact) prek.SkippedEvent
 ---@field outcome 'skipped'
 ---@field version integer

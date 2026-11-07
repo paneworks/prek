@@ -85,6 +85,9 @@ pub enum Event {
         action: Action,
         evidence: Evidence,
         output: Option<String>,
+        /// The focused window when the input started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<Box<crate::context::Window>>,
     },
     Skipped {
         version: u32,
@@ -2632,6 +2635,7 @@ impl Sequence {
                     output: permit
                         .and_then(Permit::output)
                         .map(|output| output.geometry.name.clone()),
+                    window: permit.and_then(Permit::window).cloned().map(Box::new),
                 });
                 if self.routing {
                     let mut candidate = pending.first.clone();
@@ -3841,6 +3845,12 @@ fn report_signals(
                     .as_ref()
                     .and_then(|p| p.output())
                     .map(|o| o.geometry.name.clone()),
+                window: candidate
+                    .permit
+                    .as_ref()
+                    .and_then(|p| p.window())
+                    .cloned()
+                    .map(Box::new),
             });
             if worker.trace {
                 let mut completed = candidate.clone();
@@ -4089,6 +4099,7 @@ mod tests {
                     },
                     evidence: Evidence::Taps { count: 2 },
                     output: None,
+                    window: None,
                 }],
             })
             .unwrap();
@@ -4887,6 +4898,51 @@ mod tests {
         assert_eq!(engine.deadline(), Some(ms(120)));
         tick(&mut engine, 120);
         assert_eq!(matches(&engine.events).len(), 1);
+    }
+    #[test]
+    fn a_match_carries_the_window_focused_when_its_input_started() {
+        let mut engine = phone();
+        let mut focused = snapshot(engine.authority.generation(), 2, 0);
+        focused.focus = Some(crate::context::Window {
+            app: "firefox".into(),
+            title: "Docs".into(),
+            fullscreen: false,
+            maximized: true,
+        });
+        engine.authority_mut().update(focused, ms(0)).unwrap();
+        touch_start(&mut engine, 200);
+        frame(
+            &mut engine,
+            device(1).source,
+            150,
+            2,
+            &[
+                (EV_ABS, ABS_MT_SLOT, 0),
+                (EV_ABS, ABS_MT_POSITION_Y, 100),
+                (EV_ABS, ABS_MT_SLOT, 1),
+                (EV_ABS, ABS_MT_POSITION_Y, 100),
+            ],
+        );
+        frame(
+            &mut engine,
+            device(1).source,
+            200,
+            3,
+            &[
+                (EV_ABS, ABS_MT_SLOT, 0),
+                (EV_ABS, ABS_MT_TRACKING_ID, -1),
+                (EV_ABS, ABS_MT_SLOT, 1),
+                (EV_ABS, ABS_MT_TRACKING_ID, -1),
+            ],
+        );
+        let matched = matches(&engine.events);
+        assert_eq!(matched.len(), 1, "{:?}", engine.events);
+        assert!(
+            matches!(matched[0], Event::Matched { window: Some(window), .. }
+                if window.app == "firefox" && window.maximized),
+            "{:?}",
+            matched[0]
+        );
     }
     #[test]
     fn t60_lock_revokes_an_in_progress_app_candidate() {
