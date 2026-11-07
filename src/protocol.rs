@@ -110,7 +110,10 @@ pub fn execution_capability(capability: Capability) -> bool {
 pub fn supported_session_action(action: &crate::config::Action) -> bool {
     matches!(
         action,
-        crate::config::Action::Command { .. } | crate::config::Action::Lua { .. }
+        crate::config::Action::Command { .. }
+            | crate::config::Action::Window { .. }
+            | crate::config::Action::Workspace { .. }
+            | crate::config::Action::Lua { .. }
     )
 }
 pub fn effect_capability(kind: crate::config::EffectKind) -> Capability {

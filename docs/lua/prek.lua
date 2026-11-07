@@ -197,6 +197,12 @@
 ---@class (exact) prek.CommandFields
 ---@field kind? 'command' Matching explicit kind is accepted; constructors supply it if absent.
 ---@field argv string[] Exact argv, no implicit shell; at most 256 arguments, 4096 bytes each.
+---@class (exact) prek.WindowFields
+---@field kind? 'window' Matching explicit kind is accepted; constructors supply it if absent.
+---@field request 'close'|'minimize'|'maximize'|'unmaximize'|'toggle_maximized'|'fullscreen'|'unfullscreen'|'toggle_fullscreen' Applied to the focused window.
+---@class (exact) prek.WorkspaceFields
+---@field kind? 'workspace' Matching explicit kind is accepted; constructors supply it if absent.
+---@field to 'next'|'previous' Beside the active workspace showing the focused window.
 ---@class (exact) prek.HandlerOptions
 ---@field requires prek.EffectKind[] Nonempty declared effect capabilities.
 ---@class (exact) prek.EventAction: prek.EventFields
@@ -207,10 +213,14 @@
 ---@field kind 'remap'
 ---@class (exact) prek.CommandAction: prek.CommandFields
 ---@field kind 'command'
+---@class (exact) prek.WindowAction: prek.WindowFields
+---@field kind 'window'
+---@class (exact) prek.WorkspaceAction: prek.WorkspaceFields
+---@field kind 'workspace'
 ---@class (exact) prek.LuaAction: prek.HandlerOptions
 ---@field kind 'lua'
 ---@field handler string Approved named handler in this exact source generation.
----@alias prek.Action prek.EventAction|prek.KeysAction|prek.RemapAction|prek.CommandAction|prek.LuaAction
+---@alias prek.Action prek.EventAction|prek.KeysAction|prek.RemapAction|prek.CommandAction|prek.WindowAction|prek.WorkspaceAction|prek.LuaAction
 ---@alias prek.ActionResult prek.EventAction|prek.CommandAction Only these named-handler effects are currently executable.
 
 ---@class (exact) prek.WindowMatch
@@ -1038,5 +1048,11 @@ function ActionsAPI.remap(fields) error("Prek editor definition") end
 ---@param fields prek.CommandFields
 ---@return prek.CommandAction
 function ActionsAPI.command(fields) error("Prek editor definition") end
+---@param fields prek.WindowFields
+---@return prek.WindowAction
+function ActionsAPI.window(fields) error("Prek editor definition") end
+---@param fields prek.WorkspaceFields
+---@return prek.WorkspaceAction
+function ActionsAPI.workspace(fields) error("Prek editor definition") end
 
 return prek

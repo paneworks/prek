@@ -626,6 +626,8 @@ impl Authority {
                 rule.action,
                 Action::Lua { .. }
                     | Action::Command { .. }
+                    | Action::Window { .. }
+                    | Action::Workspace { .. }
                     | Action::Keys { .. }
                     | Action::Remap { .. }
             )

@@ -160,7 +160,10 @@ fn registration_capabilities(
                 rule.enabled
                     && matches!(
                         rule.action,
-                        crate::config::Action::Command { .. } | crate::config::Action::Lua { .. }
+                        crate::config::Action::Command { .. }
+                            | crate::config::Action::Window { .. }
+                            | crate::config::Action::Workspace { .. }
+                            | crate::config::Action::Lua { .. }
                     )
             })
     });

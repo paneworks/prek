@@ -1151,6 +1151,16 @@ plan after its children finish. Failure or grant expiry after an earlier effect
 is uncertain and is not retried. Event actions produce `lua_event` receipts carrying their fence and
 gesture/ordinal. Other effect families require their own available adapters.
 
+Window and workspace actions are desktop effects like commands: they need
+`--commands`, run once when the gesture is recognized or begins, and only on an
+unlocked desktop. The agent sends them to the compositor on `WAYLAND_DISPLAY` as
+an ordinary client: a window request goes to the one focused window through
+`zwlr_foreign_toplevel_manager_v1`, and a workspace step activates the visible
+workspace before or after the active one, ordered by coordinates, then numeric
+names, then announcement, in the group showing the focused window, through
+`ext_workspace_manager_v1`. Without the protocol, a focused window or a
+workspace that way, the action completes as unavailable.
+
 Pending results and later effects are canceled on generation change. Already
 spawned commands continue to be reaped; their retired-generation completions
 are discarded. A result arriving after grant expiry is discarded and completes
@@ -1184,6 +1194,8 @@ return p.config.new {
 | `actions.keys` | `keys` |
 | `actions.remap` | `key` |
 | `actions.command` | `argv` containing exact arguments |
+| `actions.window` | `request`: `close`, `minimize`, `maximize`, `unmaximize`, `toggle_maximized`, `fullscreen`, `unfullscreen` or `toggle_fullscreen`, for the focused window |
+| `actions.workspace` | `to`: `next` or `previous`, beside the active workspace showing the focused window |
 
 Declaring an action does not establish availability, authorize a target or run
 it. Observation and replay execute no live effect. Actions require the applicable

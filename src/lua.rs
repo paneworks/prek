@@ -322,7 +322,7 @@ pub fn api() -> serde_json::Value {
             "signature":format!("triggers.{kind}(named_fields) -> Trigger"),
             "description":"Construct a typed trigger with the documented schema fields."}));
     }
-    for kind in ["event", "keys", "remap", "command"] {
+    for kind in ["event", "keys", "remap", "command", "window", "workspace"] {
         symbols.push(serde_json::json!({"name":format!("actions.{kind}"),
             "signature":format!("actions.{kind}(named_fields) -> Action"),
             "description":"Declare an action; configuration evaluation does not execute it."}));
@@ -598,7 +598,7 @@ function api.triggers.pan(value)
     value.continuous = true
     return api.triggers.swipe(value)
 end
-for _, kind in ipairs({"event", "keys", "remap", "command"}) do
+for _, kind in ipairs({"event", "keys", "remap", "command", "window", "workspace"}) do
     api.actions[kind] = constructor(kind)
 end
 function api.units.duration(value)
@@ -1212,7 +1212,7 @@ return {{version=1,policy={{allow_runtime_rules=true}}}}
                 p.rules.define { id = "close", devices = {"touch"}, region = { inset = "40px" },
                     window = { app = "firefox", fullscreen = false },
                     trigger = p.triggers.swipe { fingers = 3, direction = "up", travel = "70px", fallback_travel = "0.05norm" },
-                    action = p.actions.command { argv = {"phone-window-gestures", "close"} } },
+                    action = p.actions.window { request = "close" } },
                 p.rules.define { id = "watch", devices = {"touch"}, contexts = {"locked"}, delivery = "observe",
                     region = { edge = "bottom", depth = "20px" },
                     trigger = p.triggers.swipe { fingers = 2, direction = "down", travel = "70px", fallback_travel = "0.05norm" },
@@ -1249,6 +1249,12 @@ return {{version=1,policy={{allow_runtime_rules=true}}}}
                 title: None,
                 fullscreen: Some(false),
             })
+        );
+        assert_eq!(
+            overlay.rules[0].action,
+            crate::config::Action::Window {
+                request: crate::config::WindowRequest::Close
+            }
         );
         assert_eq!(
             overlay.rules[1].region,

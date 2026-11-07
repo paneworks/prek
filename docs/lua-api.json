@@ -972,6 +972,16 @@
       "description": "Declare an action; configuration evaluation does not execute it.",
       "name": "actions.command",
       "signature": "actions.command(named_fields) -> Action"
+    },
+    {
+      "description": "Declare an action; configuration evaluation does not execute it.",
+      "name": "actions.window",
+      "signature": "actions.window(named_fields) -> Action"
+    },
+    {
+      "description": "Declare an action; configuration evaluation does not execute it.",
+      "name": "actions.workspace",
+      "signature": "actions.workspace(named_fields) -> Action"
     }
   ],
   "task_dependencies": {

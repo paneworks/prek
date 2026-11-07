@@ -782,6 +782,32 @@ pub enum Action {
         #[serde(deserialize_with = "bounded_argv")]
         argv: Vec<String>,
     },
+    /// Asks the compositor to change the focused window.
+    Window {
+        request: WindowRequest,
+    },
+    /// Asks the compositor to activate a workspace beside the focused window's.
+    Workspace {
+        to: WorkspaceTarget,
+    },
+}
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowRequest {
+    Close,
+    Minimize,
+    Maximize,
+    Unmaximize,
+    ToggleMaximized,
+    Fullscreen,
+    Unfullscreen,
+    ToggleFullscreen,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceTarget {
+    Next,
+    Previous,
 }
 fn bounded_argv<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
     struct Argument(String);
@@ -843,7 +869,10 @@ impl Action {
         Some(match self {
             Self::Lua { .. } => return None,
             Self::Event { .. } => EffectKind::Observations,
-            Self::Command { .. } => EffectKind::Commands,
+            // Window and workspace requests are desktop effects like commands.
+            Self::Command { .. } | Self::Window { .. } | Self::Workspace { .. } => {
+                EffectKind::Commands
+            }
             Self::Keys { .. } | Self::Remap { .. } => EffectKind::SyntheticInput,
         })
     }
@@ -1991,6 +2020,46 @@ mod tests {
                 error.0.contains("window") || error.0.contains("unknown"),
                 "{window}: {error:?}"
             );
+        }
+    }
+    #[test]
+    fn window_and_workspace_actions_parse_and_need_the_commands_capability() {
+        let parse = |action: &str| {
+            Config::parse(&format!(
+                "version = 1\n[policy]\nallowed_devices = ['touch']\n[devices.touch]\n\
+                 name = 'Touch'\n[[rules]]\nid = 'a'\ndevices = ['touch']\n\
+                 trigger = {{ kind = 'swipe', fingers = 3, direction = 'up', \
+                 travel = '70px', fallback_travel = '0.05norm' }}\naction = {action}\n"
+            ))
+        };
+        for (text, action) in [
+            (
+                "{ kind = 'window', request = 'toggle_fullscreen' }",
+                Action::Window {
+                    request: WindowRequest::ToggleFullscreen,
+                },
+            ),
+            (
+                "{ kind = 'workspace', to = 'previous' }",
+                Action::Workspace {
+                    to: WorkspaceTarget::Previous,
+                },
+            ),
+        ] {
+            assert_eq!(parse(text).unwrap().rules[0].action, action, "{text}");
+            assert!(crate::protocol::supported_session_action(&action));
+            assert_eq!(
+                crate::protocol::action_capabilities(&action),
+                BTreeSet::from([crate::protocol::Capability::Commands])
+            );
+        }
+        for text in [
+            "{ kind = 'window', request = 'resize' }",
+            "{ kind = 'workspace', to = 'first' }",
+            "{ kind = 'window' }",
+            "{ kind = 'workspace', to = 'next', wrap = true }",
+        ] {
+            assert!(parse(text).is_err(), "{text}");
         }
     }
     #[test]

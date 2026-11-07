@@ -20,6 +20,24 @@ use std::{
 pub const MAX_RUNNING: usize = 8;
 const MAX_PENDING: usize = 64;
 const MAX_GESTURES: usize = 4096;
+/// Longest a window or workspace request waits for the compositor.
+const DESKTOP_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// The session's Wayland socket: `WAYLAND_DISPLAY`, under `XDG_RUNTIME_DIR`
+/// unless absolute.
+fn wayland_socket() -> io::Result<std::path::PathBuf> {
+    let display = std::env::var_os("WAYLAND_DISPLAY")
+        .filter(|display| !display.is_empty())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "WAYLAND_DISPLAY is unset"))?;
+    let display = std::path::PathBuf::from(display);
+    if display.is_absolute() {
+        return Ok(display);
+    }
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|runtime| !runtime.is_empty())
+        .map(|runtime| std::path::Path::new(&runtime).join(display))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR is unset"))
+}
 
 /// Environment describing a matched gesture to the commands it runs: its rule,
 /// output and the window focused when it started. Touch coordinates are in
@@ -139,6 +157,8 @@ pub struct Executor {
     groups: BTreeMap<ExecutionKey, ExecutionGroup>,
     emitted: VecDeque<(Fence, u64, u64, String)>,
     reported: Vec<(u64, u64, Completion)>,
+    /// The session's compositor, for window and workspace requests.
+    desktop: Option<crate::display::Watch>,
 }
 impl Executor {
     pub fn new(
@@ -170,7 +190,32 @@ impl Executor {
             groups: BTreeMap::new(),
             emitted: VecDeque::new(),
             reported: Vec::new(),
+            desktop: None,
         })
+    }
+    /// Sends a window or workspace request to the session's compositor over a
+    /// connection opened from `WAYLAND_DISPLAY` on first use and dropped on any
+    /// failure, so the next request connects again.
+    fn desktop(&mut self, action: &Action) -> io::Result<()> {
+        let until = std::time::Instant::now() + DESKTOP_TIMEOUT;
+        let desktop = match self.desktop.as_mut() {
+            Some(desktop) => desktop,
+            None => self
+                .desktop
+                .insert(crate::display::Watch::control(&wayland_socket()?, until)?),
+        };
+        let sent = match action {
+            Action::Window { request } => desktop.window(*request, until),
+            Action::Workspace { to } => desktop.workspace(*to, until),
+            _ => Err(io::ErrorKind::InvalidInput.into()),
+        };
+        if sent
+            .as_ref()
+            .is_err_and(|error| error.kind() != io::ErrorKind::NotFound)
+        {
+            self.desktop = None;
+        }
+        sent
     }
     pub fn transition(&mut self, fence: Fence) -> io::Result<()> {
         fence.validate()?;
@@ -460,8 +505,10 @@ impl Executor {
                 }
                 continue;
             }
-            if matches!(action, Action::Command { .. })
-                && !matches!(stage, Stage::Discrete | Stage::Begin)
+            if matches!(
+                action,
+                Action::Command { .. } | Action::Window { .. } | Action::Workspace { .. }
+            ) && !matches!(stage, Stage::Discrete | Stage::Begin)
             {
                 self.complete(id, ordinal, Completion::Cancelled)?;
                 continue;
@@ -476,9 +523,15 @@ impl Executor {
                 .count();
             if self.running.len() + commands > MAX_RUNNING
                 || self.emitted.len() + actions.len() > MAX_PENDING
-                || actions
-                    .iter()
-                    .any(|action| !matches!(action, Action::Command { .. } | Action::Event { .. }))
+                || actions.iter().any(|action| {
+                    !matches!(
+                        action,
+                        Action::Command { .. }
+                            | Action::Event { .. }
+                            | Action::Window { .. }
+                            | Action::Workspace { .. }
+                    )
+                })
             {
                 self.complete(id, ordinal, Completion::Unavailable)?;
                 continue;
@@ -502,6 +555,19 @@ impl Executor {
                     applied = true;
                     emitted_event = true;
                     continue;
+                }
+                if matches!(action, Action::Window { .. } | Action::Workspace { .. }) {
+                    if self.desktop(&action).is_ok() {
+                        applied = true;
+                        emitted_event = true;
+                        continue;
+                    }
+                    result = if !applied {
+                        Completion::Unavailable
+                    } else {
+                        Completion::Uncertain
+                    };
+                    break;
                 }
                 let Action::Command { argv } = action else {
                     unreachable!()

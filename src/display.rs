@@ -7,13 +7,14 @@
 //! `zwlr_foreign_toplevel_manager_v1` where the compositor offers it.
 //! [`screen_on`] reads a connector's `enabled` and `dpms` attributes.
 
+use crate::config::{WindowRequest, WorkspaceTarget};
 use nix::{
     errno::Errno,
     libc,
     poll::{PollFd, PollFlags, PollTimeout, poll},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Read, Write},
     mem::offset_of,
@@ -49,6 +50,11 @@ const SERVER_ID_START: u32 = 0xff00_0000;
 const STATE_MAXIMIZED: u32 = 0;
 const STATE_ACTIVATED: u32 = 2;
 const STATE_FULLSCREEN: u32 = 3;
+const WORKSPACE_INTERFACE: &str = "ext_workspace_manager_v1";
+const WORKSPACE_VERSION: u32 = 1;
+const MAX_WORKSPACES: usize = 1024;
+const WORKSPACE_ACTIVE: u32 = 1;
+const WORKSPACE_HIDDEN: u32 = 4;
 
 /// One compositor output in logical and pixel coordinates.
 #[derive(Clone, Debug, PartialEq)]
@@ -132,6 +138,34 @@ impl Watch {
     pub fn focus(&mut self) -> Option<Toplevel> {
         self.client.window_changed = false;
         self.client.focused()
+    }
+    /// A watch that can also change windows and workspaces: it follows
+    /// `ext_workspace_manager_v1` as well, where the compositor offers it.
+    pub fn control(socket: &Path, until: Instant) -> io::Result<Self> {
+        let mut client = Client::new(connect(socket, until)?, until);
+        client.workspaces_wanted = true;
+        client.registry = client.create(Object::Registry);
+        client.queue(Message::new(DISPLAY, 1).uint(client.registry));
+        client.roundtrip()?;
+        client.bind()?;
+        client.settle()?;
+        Ok(Self { client })
+    }
+    /// Asks the compositor to change the focused window, after every event it
+    /// sent before; fails when no single window is focused.
+    pub fn window(&mut self, request: WindowRequest, until: Instant) -> io::Result<()> {
+        self.client.until = until;
+        self.client.roundtrip()?;
+        self.client.window_request(request)?;
+        self.client.roundtrip()
+    }
+    /// Asks the compositor to activate the next or previous workspace beside
+    /// the focused window's; fails when there is none that way.
+    pub fn workspace(&mut self, to: WorkspaceTarget, until: Instant) -> io::Result<()> {
+        self.client.until = until;
+        self.client.roundtrip()?;
+        self.client.workspace_request(to)?;
+        self.client.roundtrip()
     }
 }
 impl AsFd for Watch {
@@ -393,6 +427,9 @@ enum Object {
     XdgOutput(u32),
     ToplevelManager,
     Toplevel,
+    WorkspaceManager,
+    WorkspaceGroup,
+    Workspace,
     Released,
 }
 
@@ -402,6 +439,35 @@ struct Window {
     pending: Toplevel,
     pending_activated: bool,
     current: Option<(Toplevel, bool)>,
+    /// The bound `wl_output` objects the window shows on.
+    outputs: BTreeSet<u32>,
+}
+
+/// Workspaces announced together, and the outputs they show on.
+#[derive(Clone, Default)]
+struct Group {
+    outputs: BTreeSet<u32>,
+    members: Vec<u32>,
+}
+
+#[derive(Clone, Default)]
+struct Workspace {
+    name: String,
+    coordinates: Vec<u32>,
+    state: u32,
+    /// Announcement order, the last way to tell workspaces apart.
+    order: usize,
+}
+impl Workspace {
+    /// Coordinates first, then numeric names, then the order they appeared.
+    fn position(&self) -> (bool, Vec<u32>, Option<i64>, usize) {
+        (
+            self.coordinates.is_empty(),
+            self.coordinates.clone(),
+            self.name.parse().ok(),
+            self.order,
+        )
+    }
 }
 
 /// Properties of one bound output collected from its events.
@@ -488,6 +554,14 @@ struct Client {
     toplevel_manager: Option<u32>,
     windows: BTreeMap<u32, Window>,
     window_changed: bool,
+    toplevel_version: u32,
+    /// Whether to follow workspaces, which only a controlling client needs.
+    workspaces_wanted: bool,
+    workspace_global: Option<(u32, u32)>,
+    workspace_manager: Option<u32>,
+    groups: BTreeMap<u32, Group>,
+    workspaces: BTreeMap<u32, Workspace>,
+    announced: usize,
 }
 impl Client {
     fn new(stream: UnixStream, until: Instant) -> Self {
@@ -511,6 +585,13 @@ impl Client {
             toplevel_manager: None,
             windows: BTreeMap::new(),
             window_changed: false,
+            toplevel_version: 0,
+            workspaces_wanted: false,
+            workspace_global: None,
+            workspace_manager: None,
+            groups: BTreeMap::new(),
+            workspaces: BTreeMap::new(),
+            announced: 0,
         }
     }
     fn create(&mut self, object: Object) -> u32 {
@@ -651,6 +732,7 @@ impl Client {
             self.bind_output(global, version)?;
         }
         self.bind_toplevels();
+        self.bind_workspaces();
         Ok(())
     }
     fn bind_toplevels(&mut self) {
@@ -661,26 +743,50 @@ impl Client {
             return;
         }
         let manager = self.create(Object::ToplevelManager);
+        self.toplevel_version = version.min(TOPLEVEL_VERSION);
         self.queue(
             Message::new(self.registry, 0)
                 .uint(global)
                 .string(TOPLEVEL_INTERFACE)
-                .uint(version.min(TOPLEVEL_VERSION))
+                .uint(self.toplevel_version)
                 .uint(manager),
         );
         self.toplevel_manager = Some(manager);
     }
-    /// The one window whose last completed state is activated.
-    fn focused(&self) -> Option<Toplevel> {
-        let mut activated = self
-            .windows
-            .values()
-            .filter_map(|window| window.current.as_ref())
-            .filter(|(_, activated)| *activated);
+    fn bind_workspaces(&mut self) {
+        let Some((global, version)) = self.workspace_global else {
+            return;
+        };
+        if !self.workspaces_wanted || self.workspace_manager.is_some() {
+            return;
+        }
+        let manager = self.create(Object::WorkspaceManager);
+        self.queue(
+            Message::new(self.registry, 0)
+                .uint(global)
+                .string(WORKSPACE_INTERFACE)
+                .uint(version.min(WORKSPACE_VERSION))
+                .uint(manager),
+        );
+        self.workspace_manager = Some(manager);
+    }
+    /// The handle of the one window whose last completed state is activated.
+    fn focused_handle(&self) -> Option<(u32, &Window)> {
+        let mut activated = self.windows.iter().filter(|(_, window)| {
+            window
+                .current
+                .as_ref()
+                .is_some_and(|(_, activated)| *activated)
+        });
         match (activated.next(), activated.next()) {
-            (Some((toplevel, _)), None) => Some(toplevel.clone()),
+            (Some((handle, window)), None) => Some((*handle, window)),
             _ => None,
         }
+    }
+    fn focused(&self) -> Option<Toplevel> {
+        self.focused_handle()
+            .and_then(|(_, window)| window.current.as_ref())
+            .map(|(toplevel, _)| toplevel.clone())
     }
     /// Forgets every window, as when the compositor withdraws the protocol.
     fn drop_windows(&mut self) {
@@ -697,6 +803,12 @@ impl Client {
         match opcode {
             0 => window.pending.title = args.text(MAX_WINDOW_TEXT)?,
             1 => window.pending.app = args.text(MAX_WINDOW_TEXT)?,
+            2 => {
+                window.outputs.insert(args.uint()?);
+            }
+            3 => {
+                window.outputs.remove(&args.uint()?);
+            }
             4 => {
                 let states = args.array()?;
                 window.pending.maximized = states.contains(&STATE_MAXIMIZED);
@@ -712,6 +824,183 @@ impl Client {
             _ => return Ok(()),
         }
         self.window_changed |= self.focused() != before;
+        Ok(())
+    }
+    fn workspace_manager_event(&mut self, opcode: u16, mut args: Args<'_>) -> io::Result<()> {
+        match opcode {
+            0 | 1 => {
+                let id = args.uint()?;
+                if id < SERVER_ID_START {
+                    return Err(invalid("compositor announced a workspace with a client ID"));
+                }
+                // Workspaces and groups past the limit are ignored until removed.
+                if self.groups.len() + self.workspaces.len() >= MAX_WORKSPACES {
+                    self.objects.insert(id, Object::Released);
+                } else if opcode == 0 {
+                    self.objects.insert(id, Object::WorkspaceGroup);
+                    self.groups.insert(id, Group::default());
+                } else {
+                    self.objects.insert(id, Object::Workspace);
+                    self.announced += 1;
+                    self.workspaces.insert(
+                        id,
+                        Workspace {
+                            order: self.announced,
+                            ..Workspace::default()
+                        },
+                    );
+                }
+            }
+            3 => {
+                self.groups.clear();
+                self.workspaces.clear();
+                self.workspace_manager = None;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn group_event(&mut self, object: u32, opcode: u16, mut args: Args<'_>) -> io::Result<()> {
+        let Some(group) = self.groups.get_mut(&object) else {
+            return Ok(());
+        };
+        match opcode {
+            1 => {
+                group.outputs.insert(args.uint()?);
+            }
+            2 => {
+                group.outputs.remove(&args.uint()?);
+            }
+            3 => {
+                let workspace = args.uint()?;
+                if !group.members.contains(&workspace) {
+                    group.members.push(workspace);
+                }
+            }
+            4 => {
+                let workspace = args.uint()?;
+                group.members.retain(|member| *member != workspace);
+            }
+            5 => {
+                self.groups.remove(&object);
+                self.objects.remove(&object);
+                self.queue(Message::new(object, 1));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn workspace_event(&mut self, object: u32, opcode: u16, mut args: Args<'_>) -> io::Result<()> {
+        let Some(workspace) = self.workspaces.get_mut(&object) else {
+            return Ok(());
+        };
+        match opcode {
+            1 => workspace.name = args.text(MAX_WINDOW_TEXT)?,
+            2 => workspace.coordinates = args.array()?,
+            3 => workspace.state = args.uint()?,
+            5 => {
+                self.workspaces.remove(&object);
+                for group in self.groups.values_mut() {
+                    group.members.retain(|member| *member != object);
+                }
+                self.objects.remove(&object);
+                self.queue(Message::new(object, 0));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    /// Asks the compositor to change the one focused window.
+    fn window_request(&mut self, request: WindowRequest) -> io::Result<()> {
+        let (handle, window) = self
+            .focused_handle()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no focused window"))?;
+        let (maximized, fullscreen) = window
+            .current
+            .as_ref()
+            .map_or((false, false), |(toplevel, _)| {
+                (toplevel.maximized, toplevel.fullscreen)
+            });
+        let opcode = match request {
+            WindowRequest::Close => 5,
+            WindowRequest::Minimize => 2,
+            WindowRequest::Maximize => 0,
+            WindowRequest::Unmaximize => 1,
+            WindowRequest::ToggleMaximized if maximized => 1,
+            WindowRequest::ToggleMaximized => 0,
+            WindowRequest::Fullscreen => 8,
+            WindowRequest::Unfullscreen => 9,
+            WindowRequest::ToggleFullscreen if fullscreen => 9,
+            WindowRequest::ToggleFullscreen => 8,
+        };
+        if opcode >= 8 && self.toplevel_version < 2 {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "the compositor's foreign toplevels cannot change fullscreen",
+            ));
+        }
+        // A fullscreen request names no output, so the compositor chooses.
+        let message = Message::new(handle, opcode);
+        self.queue(if opcode == 8 {
+            message.uint(0)
+        } else {
+            message
+        });
+        Ok(())
+    }
+    /// Asks the compositor to activate the workspace beside the active one in
+    /// the group showing the focused window, or in the only active group.
+    fn workspace_request(&mut self, to: WorkspaceTarget) -> io::Result<()> {
+        let manager = self.workspace_manager.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                "the compositor does not offer workspaces",
+            )
+        })?;
+        let shown = self
+            .focused_handle()
+            .map(|(_, window)| window.outputs.clone())
+            .unwrap_or_default();
+        let active = |member: &u32| {
+            self.workspaces
+                .get(member)
+                .is_some_and(|workspace| workspace.state & WORKSPACE_ACTIVE != 0)
+        };
+        let candidates: Vec<&Group> = self
+            .groups
+            .values()
+            .filter(|group| group.members.iter().any(active))
+            .collect();
+        let group = candidates
+            .iter()
+            .find(|group| !group.outputs.is_disjoint(&shown))
+            .or_else(|| (candidates.len() == 1).then(|| &candidates[0]))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no active workspace"))?;
+        let mut members: Vec<u32> = group
+            .members
+            .iter()
+            .copied()
+            .filter(|member| {
+                self.workspaces
+                    .get(member)
+                    .is_some_and(|workspace| workspace.state & WORKSPACE_HIDDEN == 0)
+            })
+            .collect();
+        members.sort_by_key(|member| self.workspaces[member].position());
+        let current = members
+            .iter()
+            .position(active)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no active workspace"))?;
+        let target = match to {
+            WorkspaceTarget::Next => members.get(current + 1),
+            WorkspaceTarget::Previous => {
+                current.checked_sub(1).and_then(|index| members.get(index))
+            }
+        }
+        .copied()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no workspace that way"))?;
+        self.queue(Message::new(target, 1));
+        self.queue(Message::new(manager, 0));
         Ok(())
     }
     fn bind_output(&mut self, global: u32, version: u32) -> io::Result<()> {
@@ -831,6 +1120,9 @@ impl Client {
                 Ok(())
             }
             (Object::Toplevel, opcode) => self.toplevel_event(object, opcode, args),
+            (Object::WorkspaceManager, opcode) => self.workspace_manager_event(opcode, args),
+            (Object::WorkspaceGroup, opcode) => self.group_event(object, opcode, args),
+            (Object::Workspace, opcode) => self.workspace_event(object, opcode, args),
             _ => Ok(()),
         }
     }
@@ -839,6 +1131,13 @@ impl Client {
             self.toplevel_global = Some((name, version));
             if self.bound.is_some() {
                 self.bind_toplevels();
+            }
+            return Ok(());
+        }
+        if interface == WORKSPACE_INTERFACE && version > 0 {
+            self.workspace_global = Some((name, version));
+            if self.bound.is_some() {
+                self.bind_workspaces();
             }
             return Ok(());
         }
@@ -869,6 +1168,16 @@ impl Client {
         {
             self.toplevel_global = None;
             self.drop_windows();
+            return;
+        }
+        if self
+            .workspace_global
+            .is_some_and(|(global, _)| global == name)
+        {
+            self.workspace_global = None;
+            self.workspace_manager = None;
+            self.groups.clear();
+            self.workspaces.clear();
             return;
         }
         if self.bound.is_none() {
@@ -946,6 +1255,12 @@ mod tests {
     const MANAGER_GLOBAL: u32 = 50;
     const SEAT_GLOBAL: u32 = 60;
     const TOPLEVEL_GLOBAL: u32 = 80;
+    const WORKSPACE_GLOBAL: u32 = 90;
+    const GROUP: u32 = SERVER_ID_START + 0x10_0000;
+    /// The compositor's ID for the fake's `index`th workspace.
+    fn workspace(index: usize) -> u32 {
+        SERVER_ID_START + 0x20_0000 + index as u32
+    }
 
     /// A window the fake announces when its toplevel manager is bound.
     #[derive(Clone)]
@@ -1024,6 +1339,8 @@ mod tests {
         stream: Option<std::sync::mpsc::Sender<UnixStream>>,
         /// With windows, the fake offers foreign toplevels.
         windows: Option<Vec<Shown>>,
+        /// With workspaces, named and with their state bits, the fake offers them in one group.
+        workspaces: Option<Vec<(String, u32)>>,
     }
     impl Fake {
         fn new(heads: Vec<Head>) -> Self {
@@ -1035,6 +1352,7 @@ mod tests {
                 changes: BTreeMap::new(),
                 stream: None,
                 windows: None,
+                workspaces: None,
             }
         }
         fn serve(self, listener: UnixListener) -> JoinHandle<Server> {
@@ -1054,7 +1372,8 @@ mod tests {
                     syncs: 0,
                     largest_id: 0,
                     released: Vec::new(),
-                    destroyed: Vec::new(),
+                    requests: Vec::new(),
+                    workspace_manager: 0,
                 };
                 while let Some((object, opcode, body)) = server.request() {
                     if server.fake.reply == Reply::Silent {
@@ -1082,8 +1401,9 @@ mod tests {
         syncs: u32,
         largest_id: u32,
         released: Vec<u32>,
-        /// Window handles the client destroyed after they closed.
-        destroyed: Vec<u32>,
+        /// Requests on compositor-allocated objects and the workspace manager.
+        requests: Vec<(u32, u16)>,
+        workspace_manager: u32,
     }
     impl Server {
         fn request(&mut self) -> Option<(u32, u16, Vec<u8>)> {
@@ -1149,8 +1469,11 @@ mod tests {
                     self.released.push(object);
                     vec![Message::new(DISPLAY, 1).uint(object)]
                 }
-                (_, 7) if object >= SERVER_ID_START => {
-                    self.destroyed.push(object);
+                (_, opcode)
+                    if object >= SERVER_ID_START
+                        || object != 0 && object == self.workspace_manager =>
+                {
+                    self.requests.push((object, opcode));
                     Vec::new()
                 }
                 (_, 0) if object == self.registry => {
@@ -1165,6 +1488,10 @@ mod tests {
                     }
                     if global == TOPLEVEL_GLOBAL {
                         return self.window_events(id);
+                    }
+                    if global == WORKSPACE_GLOBAL {
+                        self.workspace_manager = id;
+                        return self.workspace_events(id);
                     }
                     let index = (global - 1) as usize;
                     self.outputs.insert(id, (index, version));
@@ -1210,7 +1537,19 @@ mod tests {
                         .uint(3),
                 );
             }
+            if self.fake.workspaces.is_some() {
+                events.push(
+                    Message::new(registry, 0)
+                        .uint(WORKSPACE_GLOBAL)
+                        .string(WORKSPACE_INTERFACE)
+                        .uint(1),
+                );
+            }
             events
+        }
+        /// The client's first bound output, which every window and workspace shows on.
+        fn first_output(&self) -> u32 {
+            self.outputs.keys().next().copied().unwrap_or_default()
         }
         /// Announces every window to the toplevel manager `manager`.
         fn window_events(&self, manager: u32) -> Vec<Message> {
@@ -1223,11 +1562,30 @@ mod tests {
                         Message::new(manager, 0).uint(handle(index)),
                         Message::new(handle(index), 0).string(&window.title),
                         Message::new(handle(index), 1).string(&window.app),
+                        Message::new(handle(index), 2).uint(self.first_output()),
                         Message::new(handle(index), 4).array(&window.states),
                         Message::new(handle(index), 5),
                     ]
                 })
                 .collect()
+        }
+        /// Announces one group of every workspace, on the first output.
+        fn workspace_events(&self, manager: u32) -> Vec<Message> {
+            let workspaces = self.fake.workspaces.as_deref().unwrap_or_default();
+            let mut events = vec![
+                Message::new(manager, 0).uint(GROUP),
+                Message::new(GROUP, 1).uint(self.first_output()),
+            ];
+            for (index, (name, state)) in workspaces.iter().enumerate() {
+                events.extend([
+                    Message::new(manager, 1).uint(workspace(index)),
+                    Message::new(workspace(index), 1).string(name),
+                    Message::new(workspace(index), 3).uint(*state),
+                    Message::new(GROUP, 3).uint(workspace(index)),
+                ]);
+            }
+            events.push(Message::new(manager, 2));
+            events
         }
         fn output_events(&self, id: u32, index: usize, version: u32) -> Vec<Message> {
             let head = &self.fake.heads[index];
@@ -1443,7 +1801,80 @@ mod tests {
         assert_eq!(watch.focus(), None);
         assert_eq!(watch.outputs(until()).unwrap().len(), 2);
         drop(watch);
-        assert_eq!(server.join().unwrap().destroyed, [handle(0)]);
+        assert_eq!(server.join().unwrap().requests, [(handle(0), 7)]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_controlling_watch_changes_the_focused_window_and_steps_through_workspaces() {
+        let mut fake = Fake::new(panels());
+        fake.windows = Some(vec![
+            shown("kitty", "shell", &[]),
+            shown("firefox", "Docs", &[STATE_ACTIVATED, STATE_FULLSCREEN]),
+        ]);
+        // Numeric names order the workspaces 1, 2, 10; a hidden one is skipped.
+        fake.workspaces = Some(vec![
+            ("10".into(), 0),
+            ("2".into(), WORKSPACE_ACTIVE),
+            ("hidden".into(), WORKSPACE_HIDDEN),
+            ("1".into(), 0),
+        ]);
+        let root = scratch("control");
+        let socket = root.join("wayland-0");
+        let server = fake.serve(UnixListener::bind(&socket).unwrap());
+        let until = || Instant::now() + Duration::from_secs(5);
+        let mut watch = Watch::control(&socket, until()).unwrap();
+        watch
+            .window(WindowRequest::ToggleFullscreen, until())
+            .unwrap();
+        watch.window(WindowRequest::Close, until()).unwrap();
+        watch.workspace(WorkspaceTarget::Next, until()).unwrap();
+        watch.workspace(WorkspaceTarget::Previous, until()).unwrap();
+        drop(watch);
+        let server = server.join().unwrap();
+        let manager = server.workspace_manager;
+        assert_eq!(
+            server.requests,
+            [
+                (handle(1), 9),
+                (handle(1), 5),
+                (workspace(0), 1),
+                (manager, 0),
+                (workspace(3), 1),
+                (manager, 0),
+            ]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn requests_need_a_focused_window_and_a_controlling_watch_for_workspaces() {
+        let mut fake = Fake::new(panels());
+        fake.windows = Some(vec![shown("kitty", "shell", &[])]);
+        fake.workspaces = Some(vec![("1".into(), WORKSPACE_ACTIVE)]);
+        let root = scratch("refused");
+        let socket = root.join("wayland-0");
+        let server = fake.serve(UnixListener::bind(&socket).unwrap());
+        let until = || Instant::now() + Duration::from_secs(5);
+        let mut watch = Watch::open(&socket, until()).unwrap();
+        let kind = |result: io::Result<()>| result.unwrap_err().kind();
+        assert_eq!(
+            kind(watch.window(WindowRequest::Close, until())),
+            io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            kind(watch.workspace(WorkspaceTarget::Next, until())),
+            io::ErrorKind::Unsupported
+        );
+        drop(watch);
+        let server = server.join().unwrap();
+        assert!(server.requests.is_empty());
+        assert!(
+            server
+                .binds
+                .iter()
+                .all(|(interface, _)| interface != WORKSPACE_INTERFACE)
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
