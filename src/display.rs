@@ -1678,6 +1678,33 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a live Wayland session: XDG_RUNTIME_DIR and WAYLAND_DISPLAY"]
+    fn a_live_control_watch_reads_the_focused_window_and_workspaces() {
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap();
+        let display = std::env::var_os("WAYLAND_DISPLAY").unwrap();
+        let socket = Path::new(&runtime).join(display);
+        let until = || Instant::now() + Duration::from_secs(1);
+        let mut watch = Watch::control(&socket, until()).unwrap();
+        watch.outputs(until()).unwrap();
+        assert!(
+            watch.client.toplevel_manager.is_some(),
+            "the compositor offers no foreign toplevels"
+        );
+        let focused = watch.focus();
+        let mut workspaces: Vec<_> = watch.client.workspaces.values().collect();
+        workspaces.sort_by_key(|workspace| workspace.position());
+        let workspaces: Vec<_> = workspaces
+            .iter()
+            .map(|workspace| (workspace.name.as_str(), workspace.state))
+            .collect();
+        println!(
+            "windows: {}\nfocused: {:?}\nworkspaces: {workspaces:?}",
+            watch.client.windows.len(),
+            focused
+        );
+    }
+
+    #[test]
     fn a_retained_watch_follows_hotplug_and_releases_removed_outputs() {
         let mut fake = Fake::new(panels());
         fake.changes
