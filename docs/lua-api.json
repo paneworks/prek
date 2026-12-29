@@ -1,0 +1,1010 @@
+{
+  "action_requires": {
+    "agent_flags": [
+      "lua",
+      "commands"
+    ],
+    "capabilities": [
+      "context",
+      "observations",
+      "lua_events",
+      "lua_actions",
+      "commands"
+    ],
+    "grant_time_ms": 250,
+    "implemented_effects": [
+      "commands",
+      "observations"
+    ]
+  },
+  "api_version": 1,
+  "capability_queries": {
+    "freshness_ms": 250,
+    "grants": false,
+    "in_flight_snapshots": 1,
+    "lifetime": "negotiated flags immutable within the owning fence; stop clears metadata",
+    "queued_snapshots": 1,
+    "ready_families": [
+      "commands",
+      "lua_actions"
+    ],
+    "refresh_ms": 100,
+    "source": "broker-negotiated registration flags and parent executor readiness; never inferred from Lua source",
+    "unavailable": "current returns nil; has and ready return false",
+    "unknown_names": "false; names must be strings of 1 to 128 bytes"
+  },
+  "context_limits": {
+    "chunk_bytes": 32768,
+    "freshness_ms": 250,
+    "queued_snapshots": 2,
+    "read_only": true,
+    "refresh_ms": 100,
+    "snapshot_bytes": 4194304,
+    "transfer_time_ms": 1000
+  },
+  "custom_recognizers": {
+    "agent_flags": [
+      "lua",
+      "recognizers"
+    ],
+    "callback_instructions": 100000,
+    "callback_ms": 20,
+    "candidate_state": {
+      "exclusive_progress": "begin/update after the declared held domains finish is rejected",
+      "helper_reentry": "already-held declared domains must become neutral before a new candidate",
+      "key_activity": "physical button keys only when key is declared; contact/tool flags are excluded",
+      "mixed_activity": "key and touch declarations remain active until both held families are neutral",
+      "other_families": "relative, wheel, absolute and switch values do not create held key/contact state",
+      "touch_activity": "contacts only when touch is declared; only these declarations retain contact identities, joining and peak counts"
+    },
+    "capability": "custom_recognizers",
+    "claims": false,
+    "constructor": "recognizers.define",
+    "context": "fresh owning desktop",
+    "custom_sequences": "source-bound nested plans; native coordinator required",
+    "data_bytes": 4096,
+    "data_depth": 8,
+    "declaration_registry": "Config.recognizers; canonical source-approved definitions persist without rules; runtime additions need no template and cannot add or alter definitions",
+    "device_catalog": "independent declaration-scoped metadata without held state or ordinary input callbacks; ordinary resets when --input is also enabled",
+    "identities": "canonical decimal strings",
+    "inputs": [
+      "key",
+      "relative",
+      "wheel",
+      "absolute",
+      "switch",
+      "touch"
+    ],
+    "maximum_candidates_and_cleanup": 64,
+    "maximum_declarations": 64,
+    "maximum_pending_tickets": 64,
+    "pending_bytes": 1048576,
+    "production_broker": "observation_or_route_mode",
+    "raw_frames": false,
+    "reply_ms": [
+      1,
+      250
+    ],
+    "result": "nil for pending or a strict phase/data table; cancellation returns nil",
+    "root_acceptance": "pending user-launched live tests",
+    "routing": "negotiable; bound Wayland compositor takeover only",
+    "source": "private canonical declaration, exact rule binding and complete approved snapshot parity",
+    "system_permission": "policy.allow_input_events",
+    "ticket_bytes": 65536,
+    "timeout_ms": [
+      1,
+      10000
+    ],
+    "wake_ms": [
+      5,
+      250
+    ]
+  },
+  "device_queries": {
+    "catalog": "permitted metadata received through input resets or declaration-scoped custom recognizer metadata; no host inventory scan",
+    "delivery": "ordinary --input resets, or independent --recognizers metadata without held state or ordinary input callbacks; current owning context and capabilities required",
+    "empty_list": "all known sources removed while context remains usable",
+    "lookup": "exact Source device/generation/seat with canonical decimal strings",
+    "map_keys": "numeric evdev type/axis keys in Lua",
+    "maximum_bytes": 4194304,
+    "maximum_sources": 256,
+    "nil": "no received metadata, unknown source, missing mapping or unavailable/stale desktop context",
+    "position": "validated device counts to normalized/mm/output-local/global coordinates; no action authority",
+    "revision": "decimal string; metadata changes/removals only",
+    "seat": "current fresh desktop binding/fence only; no other-seat enumeration"
+  },
+  "editor": {
+    "cli": [
+      "prek",
+      "api",
+      "--lua"
+    ],
+    "format": "LuaCATS",
+    "module": "prek",
+    "path": "share/prek/lua/prek.lua",
+    "scope": "implemented_configuration_and_runtime"
+  },
+  "engine": "onix-os/luna",
+  "engine_version": "0.5.1",
+  "event_kinds": [
+    "input",
+    "matched",
+    "begin",
+    "update",
+    "end",
+    "cancel",
+    "skipped",
+    "ready",
+    "reload",
+    "stop",
+    "recovery",
+    "session_changed",
+    "context_changed",
+    "rules_changed"
+  ],
+  "geometry_queries": {
+    "context": "fresh owning desktop",
+    "conversion": "finite numeric points, no clamping; arithmetic overflow raises an error",
+    "effects": false,
+    "local": "post-transform logical units; rotation and scale applied through output logical size",
+    "lookup": "exact output name",
+    "normalized": "post-transform output axes, not raw device axes",
+    "references": "canonical decimal-string fence, snapshot revision and output geometry generation; copies confer no authority",
+    "spaces": [
+      "normalized",
+      "local",
+      "global"
+    ],
+    "unavailable": "nil for absent, stale or locked context, missing name or retired reference; known empty arrays remain empty"
+  },
+  "input_events": {
+    "agent_flags": [
+      "lua",
+      "input"
+    ],
+    "capability": "input_events",
+    "configuration_mode": "observe",
+    "context": "fresh desktop",
+    "coordinates": "device axis counts",
+    "delivery": "ordered, no coalescing; overflow retires the affected stream or Lua component",
+    "event": "input",
+    "freshness_ms": 250,
+    "identity_fields": [
+      "source.device",
+      "source.generation",
+      "sequence",
+      "contacts[].id.generation",
+      "contacts_started[].generation",
+      "contacts_ended[].generation",
+      "ended_contacts[].id.generation"
+    ],
+    "identity_type": "decimal_string",
+    "input_claims": false,
+    "maximum_changes": 4096,
+    "maximum_contacts": 256,
+    "payload": "InputPayload",
+    "production_broker": "observation_mode",
+    "raw_frames": false,
+    "resets": [
+      "attached",
+      "reconciled",
+      "mapping_changed",
+      "removed",
+      "lost"
+    ],
+    "sources": "explicit policy.allowed_devices selectors on the owning seat; virtual devices excluded",
+    "system_permission": "policy.allow_input_events"
+  },
+  "limits": {
+    "instructions": 1000000,
+    "memory_bytes": 33554432,
+    "source_bytes": 1048576,
+    "time_ms": 250,
+    "value_depth": 64
+  },
+  "modules": {
+    "count": 64,
+    "group_other_writes": false,
+    "import_depth": 16,
+    "owner": "entry_file_uid",
+    "path": "<identifier>/.../<identifier>.lua",
+    "root": "entry_parent/modules",
+    "runtime": "approved sources only; no filesystem reads",
+    "source_set_bytes": 1048576,
+    "symlinks": false
+  },
+  "native_value_limits": {
+    "accounting": "expanded keys and values; aliases counted for every expansion; conservative bytes are not measured RSS",
+    "action_plan": {
+      "conservative_bytes": 524288,
+      "depth": 8,
+      "values": 32768
+    },
+    "collections": {
+      "devices": 256,
+      "layers": 64,
+      "modes": 64,
+      "recognizers": 64,
+      "rules": 1024,
+      "shapes": 128
+    },
+    "configuration": {
+      "conservative_bytes": 16777216,
+      "depth": 64,
+      "values": 1048576
+    },
+    "metadata": {
+      "depth": 4,
+      "hook_or_effect_bytes": 65536,
+      "hook_or_effect_values": 4096,
+      "recognizer_bytes": 1048576,
+      "recognizer_values": 65536
+    },
+    "offline_replay_configuration": {
+      "conservative_bytes": 1048576,
+      "depth": 64,
+      "values": 65536
+    },
+    "preset_name_bytes": 64,
+    "rule_identity_bytes": 256,
+    "rule_replacement": {
+      "conservative_bytes": 524288,
+      "depth": 64,
+      "values": 32768
+    }
+  },
+  "offline_replay": {
+    "configuration": "validated copy; no live rule or policy change",
+    "custom": {
+      "clock": "recorded time only; real execution budgets remain",
+      "live_authority": false,
+      "maximum_context_seats": 16,
+      "maximum_shared_vms": 4,
+      "nested_custom_replay": false,
+      "phase": "runtime",
+      "source": "fresh approved source VM per recorded seat; no live callback state",
+      "work_budget_ms": 250
+    },
+    "effects": false,
+    "expectations": "finish(true) requires matching final expected, expected_rules or routing=expected; unchecked replay never claims a passing test",
+    "failure": "malformed records, engine errors and resource/expectation failures retire that replay; ordinary uncaught callback errors retire the VM",
+    "identities": "outcome tables use canonical decimal strings for opaque identities and unsigned values above Lua's signed range; result.json preserves exact native CLI JSON",
+    "input": "one native versioned recording JSON object per push; routing uses the separate routing-tagged trace schema",
+    "io": false,
+    "lifetime": "owning VM generation; close/finish/error releases engine; no external handles",
+    "maximum_configuration_values": 65536,
+    "maximum_input_bytes": 1048576,
+    "maximum_open": 4,
+    "maximum_outcome_bytes": 1048576,
+    "maximum_outcomes": 4096,
+    "maximum_record_bytes": 32768,
+    "maximum_records": 4096,
+    "maximum_sources": 16,
+    "modes": [
+      "observations",
+      "rules",
+      "routing"
+    ],
+    "phases": [
+      "configuration",
+      "runtime"
+    ],
+    "recorded_context": "configured replay only: record=context with at, binding and snapshot; generic and live engines reject it",
+    "routing": {
+      "delivery": "explicit poll/write tickets; exact raw scheduled frames; independent input/wall clocks",
+      "effects": false,
+      "finish": "every admitted transport explicitly retired or recovered",
+      "readiness": "recorded descriptor/consumer/feedback and neutral source; no live grant",
+      "version": 1
+    }
+  },
+  "phase": "configuration_and_session_actions",
+  "rule_hooks": {
+    "budget": "shared event subscription, fuel, time and log limits",
+    "delivery": "rule ID and phase filtered in the owning VM; registration order; updates may coalesce",
+    "effects": "observational; no returned effects, input claims or synthetic ownership",
+    "export": "callbacks require original Lua source",
+    "inline_fields": [
+      "on_discrete",
+      "on_begin",
+      "on_update",
+      "on_end",
+      "on_cancel"
+    ],
+    "lifetime": "approved source generation; follows stable rule ID across acknowledged edits; removed rules emit no fresh matches; reload disposes the old VM",
+    "phases": [
+      "discrete",
+      "begin",
+      "update",
+      "end",
+      "cancel"
+    ],
+    "registration": "configuration only; rule ID must exist in the validated initial configuration"
+  },
+  "rule_transactions": {
+    "agent_flags": [
+      "lua",
+      "rule-mutations"
+    ],
+    "builders": 64,
+    "capability": "runtime_rules",
+    "context": "fresh owning desktop",
+    "operations": 64,
+    "pending_proposals": 1,
+    "production_broker": "observation_or_route_mode",
+    "receipt_time_ms": 250,
+    "revision_type": "decimal_string",
+    "routing": "negotiable; bound Wayland compositor takeover only",
+    "system_permission": "policy.allow_runtime_rules",
+    "transaction_bytes": 32768,
+    "transport": "explicit authorized host opt-in"
+  },
+  "runtime_api": "partial",
+  "runtime_identities": {
+    "bounded_handles": "subscription/timer/task IDs remain Lua integers",
+    "comparison": "exact string equality; no numeric conversion",
+    "fields": [
+      "fence.broker[]",
+      "fence.configuration",
+      "fence.session",
+      "event.id",
+      "event.ordinal",
+      "event.source.device",
+      "event.source.generation",
+      "event.config_generation",
+      "event.session_generation",
+      "Snapshot.generation",
+      "Snapshot.revision",
+      "OutputState.geometry_generation",
+      "Binding.compositor_start",
+      "context_changed.revision",
+      "rules.revision",
+      "input.source.device",
+      "input.source.generation",
+      "input.sequence",
+      "input.contacts[].id.generation",
+      "input.contacts_started[].generation",
+      "input.contacts_ended[].generation",
+      "input.ended_contacts[].id.generation"
+    ],
+    "protocol": "Rust transport retains u64 values",
+    "range": "0..18446744073709551615",
+    "type": "decimal_string"
+  },
+  "runtime_layers": {
+    "activation": "fresh input only; existing candidates retired",
+    "activation_values": [
+      "physical",
+      "active",
+      "inactive"
+    ],
+    "declared_layers": 64,
+    "default": "physical",
+    "definitions": "immutable at runtime",
+    "physical_toggles": "preserved across runtime edits; reconciled on source reload",
+    "queries": "acknowledged definitions and activation overrides; no physical-key state",
+    "seat": "owning broker registration",
+    "transaction": "shared RuleTransaction revision/receipt/permissions"
+  },
+  "runtime_limits": {
+    "action_bytes": 32768,
+    "action_effects": 32,
+    "callback_instructions": 100000,
+    "callback_time_ms": 20,
+    "event_bytes": 65536,
+    "handlers": 256,
+    "log_bytes": 16384,
+    "logs_per_event": 32,
+    "subscriptions": 256,
+    "tasks": 64,
+    "tasks_per_wake": 8,
+    "timers": 256,
+    "timers_per_wake": 32
+  },
+  "runtime_modes": {
+    "activation": "fresh input only; pending and active candidates retired",
+    "authority": "does not alter Observe/Route, policy or capability grants",
+    "declared_modes": 64,
+    "default": "no selection",
+    "definitions": "immutable at runtime",
+    "lifetime": "owning seat registration; source reload restores declared initial selection",
+    "queries": "owned acknowledged definitions and active selection",
+    "rule_condition": "when_mode",
+    "selected_modes": 1,
+    "transaction": "shared RuleTransaction revision/receipt/permissions"
+  },
+  "runtime_requires": {
+    "capabilities": [
+      "context",
+      "observations",
+      "lua_events"
+    ],
+    "generation": "current broker/configuration/session fence",
+    "thread": "owning Luna arena",
+    "uid": "unprivileged active session"
+  },
+  "schema_version": 1,
+  "service_inspection": {
+    "authority": false,
+    "configuration": "acknowledged Rust model and canonical decimal-string rule revision; closures require original source",
+    "configuration_unavailable": "nil when the acknowledged rule view has retired",
+    "phase": "runtime callback or task; independent of desktop context",
+    "policy": "protected permissions in that model; not negotiated execution grants",
+    "status": {
+      "freshness_ms": 250,
+      "identity": "current broker/configuration/session fence; revision and fence words are canonical decimal strings",
+      "pending": "queued outgoing replies on the requesting agent connection; not global gestures or input ownership",
+      "refresh_ms": 100,
+      "state": "broker-reported state, not native lock completion or authentication",
+      "timestamp": "original broker packet time; never renewed by parent/helper delivery",
+      "transport": "latest status accompanies bounded coalesced capability metadata without renewing either clock",
+      "unavailable": "nil before a broker report, after expiry, on a different fence or at stop"
+    }
+  },
+  "symbols": [
+    {
+      "description": "Apply the schema version default; validate the returned model.",
+      "name": "config.new",
+      "signature": "config.new(table) -> Config"
+    },
+    {
+      "description": "Return a mutable minimal, desktop or phone preset.",
+      "name": "config.preset",
+      "signature": "config.preset(name) -> Config"
+    },
+    {
+      "description": "Preflight expanded values, validate the complete Rust schema/model and return a normalized independent copy; no activation, reload, source binding approval or execution grant.",
+      "name": "config.validate",
+      "phase": "configuration",
+      "signature": "config.validate(config) -> Config"
+    },
+    {
+      "description": "Copy the owning VM's acknowledged validated configuration and exact rule revision; no source closures or live effect authority.",
+      "name": "config.current",
+      "phase": "runtime",
+      "signature": "config.current() -> ConfigurationView | nil"
+    },
+    {
+      "description": "Copy protected policy from the acknowledged configuration and its revision; negotiated execution grants remain separate.",
+      "name": "policy.current",
+      "phase": "runtime",
+      "signature": "policy.current() -> PolicyView | nil"
+    },
+    {
+      "description": "Validate and export a complete declarative model as bounded Lua source; performs no I/O and requires original source for named handlers.",
+      "name": "config.export",
+      "phase": "configuration",
+      "signature": "config.export(config) -> string"
+    },
+    {
+      "description": "Return a user shortcut file's rules and disabled rule IDs; rules default to desktop context and buffer delivery and are validated against the system configuration when the session applies them.",
+      "name": "shortcuts.new",
+      "signature": "shortcuts.new(table) -> Shortcuts"
+    },
+    {
+      "description": "Declare a rule; strict validation occurs at compilation.",
+      "name": "rules.define",
+      "signature": "rules.define(table) -> Rule"
+    },
+    {
+      "description": "Register a generation-scoped observational rule-phase callback for an existing configured rule; phases are discrete, begin, update, end and cancel; dispose with Subscription.dispose.",
+      "name": "rules.on",
+      "phase": "configuration",
+      "signature": "rules.on(id, phase, callback) -> Subscription"
+    },
+    {
+      "description": "Declare a physical-key layer with physical, active or inactive activation; strict validation occurs at compilation.",
+      "name": "layers.define",
+      "signature": "layers.define(table) -> Layer"
+    },
+    {
+      "description": "Declare a named operating mode with optional initial active selection; at most one mode is selected per owning seat.",
+      "name": "modes.define",
+      "signature": "modes.define(table) -> NamedMode"
+    },
+    {
+      "description": "Declare an explicitly unit-qualified duration.",
+      "name": "units.duration",
+      "signature": "units.duration(string) -> string"
+    },
+    {
+      "description": "Declare an explicitly unit-qualified distance.",
+      "name": "units.distance",
+      "signature": "units.distance(string) -> string"
+    },
+    {
+      "description": "Subscribe to approved semantic or lifecycle events in this session generation; registration has no evaluation effects.",
+      "name": "events.on",
+      "signature": "events.on(kind, callback) -> Subscription"
+    },
+    {
+      "description": "Declare a source-bound recognizer with explicit permitted selectors, normalized input kinds and reply budget; callbacks return proposals to the native coordinator.",
+      "name": "recognizers.define",
+      "phase": "configuration",
+      "signature": "recognizers.define(name, options, callback) -> CustomTrigger"
+    },
+    {
+      "description": "Idempotently disable this subscription and release its callback reference; an invocation already running finishes normally.",
+      "name": "Subscription.dispose",
+      "receiver": "Subscription",
+      "signature": "subscription:dispose() -> nil"
+    },
+    {
+      "description": "Append a bounded structured log in an event callback; unavailable during configuration evaluation.",
+      "name": "log.info",
+      "signature": "log.info(message, fields = nil) -> nil"
+    },
+    {
+      "description": "Schedule one callback after an explicitly unit-qualified monotonic delay in this VM generation.",
+      "name": "scheduler.after",
+      "signature": "scheduler.after(duration, callback) -> Timer"
+    },
+    {
+      "description": "Schedule periodic callbacks; preserve phase and skip missed ticks instead of catching up in a burst.",
+      "name": "scheduler.every",
+      "signature": "scheduler.every(period, callback) -> Timer"
+    },
+    {
+      "description": "Schedule a callback on a later runtime wake using a one-millisecond delay.",
+      "name": "scheduler.defer",
+      "signature": "scheduler.defer(callback) -> Timer"
+    },
+    {
+      "description": "Idempotently cancel this generation-scoped timer and release its callback reference; an invocation already running finishes normally.",
+      "name": "Timer.cancel",
+      "receiver": "Timer",
+      "signature": "timer:cancel() -> nil"
+    },
+    {
+      "description": "Start a bounded generation-scoped coroutine on a later scheduler wake; never execute it during configuration evaluation.",
+      "name": "scheduler.spawn",
+      "signature": "scheduler.spawn(callback) -> Task"
+    },
+    {
+      "description": "Suspend the current scheduler task for a unit-qualified monotonic delay and return its next wake context.",
+      "name": "scheduler.sleep",
+      "signature": "scheduler.sleep(duration) -> TaskWake"
+    },
+    {
+      "description": "Cancel future resumes and release retained coroutine state at the next scheduler boundary.",
+      "name": "Task.cancel",
+      "receiver": "Task",
+      "signature": "task:cancel() -> nil"
+    },
+    {
+      "description": "Inspect pending, running, sleeping, waiting, completed or cancelled state in the owning generation.",
+      "name": "Task.status",
+      "receiver": "Task",
+      "signature": "task:status() -> TaskState"
+    },
+    {
+      "description": "Inside a scheduler task, wait without polling for this exact task to complete or cancel; resume on a later bounded wake with its terminal state and fresh wake payload. Already-terminal targets return immediately with nil wake. Self-joins and cycles raise errors.",
+      "name": "Task.join",
+      "receiver": "Task",
+      "signature": "task:join() -> TaskTerminal, TaskWake?"
+    },
+    {
+      "description": "Register an approved generation-scoped named handler; resolve a bounded typed effect plan in the unprivileged session after a broker execution grant.",
+      "name": "actions.define",
+      "signature": "actions.define(name, {requires = capabilities}, callback) -> Action"
+    },
+    {
+      "description": "Create an offline observation or configured replay; custom callbacks require the approved runtime source and fresh isolated closures, never live effects.",
+      "name": "replay.new",
+      "phase": "configuration_and_runtime",
+      "signature": "replay.new(config = nil) -> Replay"
+    },
+    {
+      "description": "Simulate downstream routing with explicit recorded readiness, dual clocks and exact write receipts; require route mode and explicit transport retirement, never kernel I/O or effects.",
+      "name": "replay.routing",
+      "phase": "configuration_and_runtime",
+      "signature": "replay.routing(config) -> Replay"
+    },
+    {
+      "description": "Apply one bounded recording JSON object; configured context is simulation data only, and malformed, stale or excessive input retires the replay.",
+      "name": "Replay.push",
+      "receiver": "Replay",
+      "signature": "replay:push(record_json) -> nil"
+    },
+    {
+      "description": "Finish once, optionally require exact native expectations, and return copied outcomes plus lossless CLI-compatible JSON; release replay resources.",
+      "name": "Replay.finish",
+      "receiver": "Replay",
+      "signature": "replay:finish(check = false) -> ReplayResult"
+    },
+    {
+      "description": "Copy this generation-local replay's state, mode, record/byte counts and outcome count.",
+      "name": "Replay.status",
+      "receiver": "Replay",
+      "signature": "replay:status() -> ReplayStatus"
+    },
+    {
+      "description": "Idempotently discard this offline replay and release its open-handle capacity.",
+      "name": "Replay.close",
+      "receiver": "Replay",
+      "signature": "replay:close() -> nil"
+    },
+    {
+      "description": "Copy fresh broker-stamped mode, reported context state/revision, queued reply count and errors for this session fence; no desktop or effect authority is inferred.",
+      "name": "status.current",
+      "phase": "runtime_callback",
+      "signature": "status.current() -> StatusView | nil"
+    },
+    {
+      "description": "Copy fresh broker-negotiated flags and parent executor readiness for this session fence; neither grants effects.",
+      "name": "capabilities.current",
+      "phase": "runtime_callback",
+      "signature": "capabilities.current() -> CapabilityView | nil"
+    },
+    {
+      "description": "Test fresh negotiated membership; unknown bounded names and unavailable snapshots return false.",
+      "name": "capabilities.has",
+      "phase": "runtime_callback",
+      "signature": "capabilities.has(name) -> boolean"
+    },
+    {
+      "description": "Test current parent executor capacity for commands or lua_actions; every effect still requires fresh context, target checks and a broker grant.",
+      "name": "capabilities.ready",
+      "phase": "runtime_callback",
+      "signature": "capabilities.ready(name) -> boolean"
+    },
+    {
+      "description": "Copy all outputs in the fresh owning desktop snapshot; each reference is fenced to that exact snapshot revision.",
+      "name": "outputs.list",
+      "phase": "runtime_callback",
+      "signature": "outputs.list() -> OutputView[] | nil"
+    },
+    {
+      "description": "Query one output by exact name; no discovery outside the verified snapshot.",
+      "name": "outputs.get",
+      "phase": "runtime_callback",
+      "signature": "outputs.get(name) -> OutputView | nil"
+    },
+    {
+      "description": "Convert normalized/output-local/global logical coordinates using host geometry; exact fence/revision/output generation required, stale references return nil, invalid arguments raise errors.",
+      "name": "coordinates.convert",
+      "phase": "runtime_callback",
+      "signature": "coordinates.convert(reference, point, from, to) -> Point | nil"
+    },
+    {
+      "description": "Return owned copies of the current acknowledged rules.",
+      "name": "rules.list",
+      "phase": "runtime_callback",
+      "signature": "rules.list() -> Rule[]"
+    },
+    {
+      "description": "Query one current acknowledged rule by stable ID; returned edits do not change active rules.",
+      "name": "rules.get",
+      "phase": "runtime_callback",
+      "signature": "rules.get(id) -> Rule | nil"
+    },
+    {
+      "description": "Return the exact decimal runtime revision without Lua numeric precision loss.",
+      "name": "rules.revision",
+      "phase": "runtime_callback",
+      "signature": "rules.revision() -> string"
+    },
+    {
+      "description": "Create a private revision-scoped builder; requires an observation broker, system allow_runtime_rules permission and the negotiated runtime_rules capability.",
+      "name": "rules.transaction",
+      "phase": "runtime_callback",
+      "signature": "rules.transaction() -> RuleTransaction"
+    },
+    {
+      "description": "Stage enabling an existing rule.",
+      "name": "RuleTransaction.enable",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:enable(id) -> nil"
+    },
+    {
+      "description": "Stage disabling an existing rule.",
+      "name": "RuleTransaction.disable",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:disable(id) -> nil"
+    },
+    {
+      "description": "Stage replacing or adding a fully typed rule; named handlers must match the approved source registrations.",
+      "name": "RuleTransaction.replace",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:replace(rule) -> nil"
+    },
+    {
+      "description": "Stage removing an existing rule.",
+      "name": "RuleTransaction.remove",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:remove(id) -> nil"
+    },
+    {
+      "description": "Stage activating a declared layer; fresh input is required after acknowledgement.",
+      "name": "RuleTransaction.activate_layer",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:activate_layer(id) -> nil"
+    },
+    {
+      "description": "Stage deactivating a declared layer and retiring its candidates.",
+      "name": "RuleTransaction.deactivate_layer",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:deactivate_layer(id) -> nil"
+    },
+    {
+      "description": "Stage returning a declared layer to physical-key control.",
+      "name": "RuleTransaction.reset_layer",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:reset_layer(id) -> nil"
+    },
+    {
+      "description": "Validate the complete batch and submit one proposal; active queries change only after an accepted host receipt.",
+      "name": "RuleTransaction.commit",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:commit() -> nil"
+    },
+    {
+      "description": "Idempotently abandon an open builder; submitted proposals await the host receipt.",
+      "name": "RuleTransaction.cancel",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:cancel() -> nil"
+    },
+    {
+      "description": "Return an owned state/revision/error copy; revisions are exact decimal strings.",
+      "name": "RuleTransaction.status",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:status() -> RuleTransactionStatus"
+    },
+    {
+      "description": "Query acknowledged layer definitions/activation overrides or open the shared rule/layer transaction; physical key state is not exposed.",
+      "name": "layers.list",
+      "phase": "runtime_callback",
+      "signature": "layers.list() -> Layer[]"
+    },
+    {
+      "description": "Query acknowledged layer definitions/activation overrides or open the shared rule/layer transaction; physical key state is not exposed.",
+      "name": "layers.get",
+      "phase": "runtime_callback",
+      "signature": "layers.get(id) -> Layer | nil"
+    },
+    {
+      "description": "Query acknowledged layer definitions/activation overrides or open the shared rule/layer transaction; physical key state is not exposed.",
+      "name": "layers.revision",
+      "phase": "runtime_callback",
+      "signature": "layers.revision() -> string"
+    },
+    {
+      "description": "Query acknowledged layer definitions/activation overrides or open the shared rule/layer transaction; physical key state is not exposed.",
+      "name": "layers.transaction",
+      "phase": "runtime_callback",
+      "signature": "layers.transaction() -> RuleTransaction"
+    },
+    {
+      "description": "Query copied acknowledged named modes or open the shared seat-local rule/layer/mode transaction; mode selection does not change Observe/Route authority.",
+      "name": "modes.list",
+      "phase": "runtime_callback",
+      "signature": "modes.list() -> NamedMode[]"
+    },
+    {
+      "description": "Query copied acknowledged named modes or open the shared seat-local rule/layer/mode transaction; mode selection does not change Observe/Route authority.",
+      "name": "modes.get",
+      "phase": "runtime_callback",
+      "signature": "modes.get(id) -> NamedMode | nil"
+    },
+    {
+      "description": "Query copied acknowledged named modes or open the shared seat-local rule/layer/mode transaction; mode selection does not change Observe/Route authority.",
+      "name": "modes.current",
+      "phase": "runtime_callback",
+      "signature": "modes.current() -> NamedMode | nil"
+    },
+    {
+      "description": "Query copied acknowledged named modes or open the shared seat-local rule/layer/mode transaction; mode selection does not change Observe/Route authority.",
+      "name": "modes.revision",
+      "phase": "runtime_callback",
+      "signature": "modes.revision() -> string"
+    },
+    {
+      "description": "Query copied acknowledged named modes or open the shared seat-local rule/layer/mode transaction; mode selection does not change Observe/Route authority.",
+      "name": "modes.transaction",
+      "phase": "runtime_callback",
+      "signature": "modes.transaction() -> RuleTransaction"
+    },
+    {
+      "description": "Stage selecting one approved named mode and deactivating all others; fresh input is required after acknowledgement.",
+      "name": "RuleTransaction.select_mode",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:select_mode(id) -> nil"
+    },
+    {
+      "description": "Stage clearing the named mode selection; unconditional rules remain eligible.",
+      "name": "RuleTransaction.reset_mode",
+      "phase": "runtime_callback",
+      "receiver": "RuleTransaction",
+      "signature": "transaction:reset_mode() -> nil"
+    },
+    {
+      "description": "Return an owned copy of the complete fresh broker snapshot, including output geometry and screen state; generations/revisions are decimal strings; nil when unavailable or expired.",
+      "name": "context.snapshot",
+      "phase": "runtime",
+      "signature": "context.snapshot() -> Snapshot | nil"
+    },
+    {
+      "description": "Return an owned copy of the verified session/compositor binding for a fresh snapshot; compositor_start is a decimal string; conveys no authority.",
+      "name": "context.binding",
+      "phase": "runtime",
+      "signature": "context.binding() -> Binding | nil"
+    },
+    {
+      "description": "Return the broker's fresh session state, or unknown after the view expires.",
+      "name": "context.state",
+      "phase": "runtime",
+      "signature": "context.state() -> State"
+    },
+    {
+      "description": "Return the current broker/configuration/session fence with lossless decimal-string identities while the context view is fresh.",
+      "name": "context.fence",
+      "phase": "runtime",
+      "signature": "context.fence() -> Fence | nil"
+    },
+    {
+      "description": "Return the bounded broker context diagnostic while the context view is fresh.",
+      "name": "context.error",
+      "phase": "runtime",
+      "signature": "context.error() -> string | nil"
+    },
+    {
+      "description": "Return owned permitted metadata received in this VM while desktop context is fresh; nil before the catalog is available.",
+      "name": "devices.list",
+      "phase": "runtime",
+      "signature": "devices.list() -> DeviceInfo[] | nil"
+    },
+    {
+      "description": "Look up the exact source identity/generation/seat; stale, unknown or foreign-seat identities return nil.",
+      "name": "devices.get",
+      "phase": "runtime",
+      "signature": "devices.get(source) -> DeviceInfo | nil"
+    },
+    {
+      "description": "Return the lossless received-catalog revision while its context is usable.",
+      "name": "devices.revision",
+      "phase": "runtime",
+      "signature": "devices.revision() -> string | nil"
+    },
+    {
+      "description": "Map integer device counts through the permitted source's validated mapping; invalid coordinates raise an error, unavailable mappings return nil.",
+      "name": "devices.position",
+      "phase": "runtime",
+      "signature": "devices.position(source, x, y) -> Position | nil"
+    },
+    {
+      "description": "Return an owned binding/fence/state copy for this VM's fresh desktop session; cannot enumerate other seats.",
+      "name": "seats.current",
+      "phase": "runtime",
+      "signature": "seats.current() -> SeatInfo | nil"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.key",
+      "signature": "triggers.key(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.button_taps",
+      "signature": "triggers.button_taps(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.button_hold",
+      "signature": "triggers.button_hold(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.chord",
+      "signature": "triggers.chord(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.wheel",
+      "signature": "triggers.wheel(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.touch_taps",
+      "signature": "triggers.touch_taps(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.touch_hold",
+      "signature": "triggers.touch_hold(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.swipe",
+      "signature": "triggers.swipe(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.pan",
+      "signature": "triggers.pan(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.pinch",
+      "signature": "triggers.pinch(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.rotate",
+      "signature": "triggers.rotate(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.shape",
+      "signature": "triggers.shape(named_fields) -> Trigger"
+    },
+    {
+      "description": "Construct a typed trigger with the documented schema fields.",
+      "name": "triggers.sequence",
+      "signature": "triggers.sequence(named_fields) -> Trigger"
+    },
+    {
+      "description": "Declare an action; configuration evaluation does not execute it.",
+      "name": "actions.event",
+      "signature": "actions.event(named_fields) -> Action"
+    },
+    {
+      "description": "Declare an action; configuration evaluation does not execute it.",
+      "name": "actions.keys",
+      "signature": "actions.keys(named_fields) -> Action"
+    },
+    {
+      "description": "Declare an action; configuration evaluation does not execute it.",
+      "name": "actions.remap",
+      "signature": "actions.remap(named_fields) -> Action"
+    },
+    {
+      "description": "Declare an action; configuration evaluation does not execute it.",
+      "name": "actions.command",
+      "signature": "actions.command(named_fields) -> Action"
+    },
+    {
+      "description": "Declare an action; configuration evaluation does not execute it.",
+      "name": "actions.window",
+      "signature": "actions.window(named_fields) -> Action"
+    },
+    {
+      "description": "Declare an action; configuration evaluation does not execute it.",
+      "name": "actions.workspace",
+      "signature": "actions.workspace(named_fields) -> Action"
+    }
+  ],
+  "task_dependencies": {
+    "authority": "observational owning-VM dependency only; no execution grant or native input ownership",
+    "cancellation": "target wakes joiners; waiter cancellation does not cancel its target",
+    "cycles": "self and dependency cycles raise errors",
+    "identity": "exact private task entry; capacity reuse never retargets a handle",
+    "maximum_edges": 64,
+    "operation": "Task.join",
+    "polling": false,
+    "result": "terminal state and fresh TaskWake after suspension; nil wake for an already-terminal target",
+    "scheduling": "one later wake; shared eight-resume budget and deadline/identity ordering",
+    "states": [
+      "pending",
+      "running",
+      "sleeping",
+      "waiting",
+      "completed",
+      "cancelled"
+    ],
+    "terminal": [
+      "completed",
+      "cancelled"
+    ]
+  }
+}

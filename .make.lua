@@ -74,17 +74,6 @@ local function report(path)
   print("")
 end
 
--- The same, for artifacts whose exact path the build system decides. Walked with find rather than
--- globbed: oslo's `**` matches a single directory level, and build trees nest deeper than that.
-local function report_found(root, pattern)
-  local found = oslo.run{ "find", root, "-type", "f", "-name", pattern, capture = true }
-  for path in (found.out or ""):gmatch("[^\n]+") do
-    report(path)
-    return
-  end
-end
-
-
 make.recipe{ name = "version", desc = "what this checkout calls itself",
              run = function() print(("%s v%s"):format(NAME, VERSION)) end }
 
@@ -128,6 +117,25 @@ local function project_root()
   return oslo.sys.pwd()
 end
 
+local function pin_test_store(path, name)
+  local store = path:match("^(/nix/store/[^/]+)")
+  if not store then return end
+  local directory = project_root() .. "/target/test-fixtures"
+  sh.mkdir("-p", directory)
+  assert(oslo.run{"nix-store", "--max-jobs", "1", "--cores", "2", "--realise", store,
+    "--add-root", directory .. "/" .. name, "--indirect"}.ok,
+    "test fixture is unavailable; restore its derivation with make pin-test-fixture")
+end
+
+make.recipe{ name="pin-test-fixture", desc="restore and retain a Nix test fixture closure in target/test-fixtures",
+             params={{"--derivation",desc="absolute existing Nix store derivation"},
+                     {"--name",desc="project-local fixture root name"}},
+             run=function(a)
+               assert(type(a.derivation)=="string" and a.derivation:match("^/nix/store/[^/]+%.drv$"),"supply an absolute --derivation .drv path")
+               assert(type(a.name)=="string" and #a.name<=64 and a.name:match("^[a-z][a-z0-9%-]*$"),"supply a bounded --name identifier")
+               pin_test_store(a.derivation, a.name)
+             end }
+
 make.recipe{
   name = "configs",
   desc = "install config/ into $XDG_CONFIG_HOME/prek",
@@ -170,39 +178,577 @@ make.recipe{
 
 ---------------------------------------------------------------------------- rust
 
-local EXAMPLE = os.getenv("EXAMPLE") or "main"
-
-make.recipe{ name = "build", desc = "the library",
+make.recipe{ name = "build", desc = "build the input tools",
              run = function()
-               sh.cargo("build", "--lib")
-               report_found("target", "*.rlib")
+               sh.cargo("build", "--locked", "--bin", NAME)
+               report("target/debug/" .. NAME)
              end }
 make.alias("b", "build")
 
+make.recipe{ name="build-aarch64",desc="cross-build and inspect dynamic ARM64 ELF without executing it",
+             run=function()
+               assert(oslo.run{"nix","--option","eval-cache","false","--extra-experimental-features","nix-command flakes","--max-jobs","1","--cores","2","develop","--no-write-lock-file",".#cross-aarch64","--command","bash","tests/run-aarch64-build.sh"}.ok,"ARM64 cross-build or ELF verification failed")
+             end }
+
+make.recipe{ name="exec-aarch64",desc="run the current ARM64 cross-build under host binfmt emulation (not hardware evidence)",
+             run=function()
+               assert(oslo.run{"nix","--option","eval-cache","false","--extra-experimental-features","nix-command flakes","--max-jobs","1","--cores","2","develop","--no-write-lock-file",".#cross-aarch64","--command","bash","tests/run-aarch64-exec.sh"}.ok,"ARM64 emulated execution failed")
+             end }
+
+make.recipe{ name="build-aarch64-msrv",desc="cross-build and inspect the ARM64 ELF with the declared 1.88 minimum toolchain",
+             run=function()
+               assert(oslo.run{"nix","--option","eval-cache","false","--extra-experimental-features","nix-command flakes","--max-jobs","1","--cores","2","develop","--no-write-lock-file",".#cross-aarch64-msrv","--command","bash","tests/run-aarch64-build.sh"}.ok,"minimum-version ARM64 cross-build failed")
+             end }
+
+make.recipe{ name="exec-aarch64-msrv",desc="run the minimum-toolchain ARM64 cross-build under host binfmt emulation",
+             run=function()
+               assert(oslo.run{"nix","--option","eval-cache","false","--extra-experimental-features","nix-command flakes","--max-jobs","1","--cores","2","develop","--no-write-lock-file",".#cross-aarch64-msrv","--command","bash","tests/run-aarch64-exec.sh"}.ok,"minimum-version ARM64 emulated execution failed")
+             end }
+
 make.recipe{
   name = "run",
-  desc = "run a development example: --example NAME",
-  params = { { "--example", desc = "which example to run", default = EXAMPLE } },
-  run = function(a) sh.cargo("run", "--example", a.example or EXAMPLE) end,
+  desc = "list devices, or observe one with --device PATH",
+  params = { { "--device", desc = "event device to observe" } },
+  run = function(a)
+    if a.device then
+      sh.cargo("run", "--locked", "--", "watch", a.device)
+    else
+      sh.cargo("run", "--locked", "--", "devices")
+    end
+  end,
 }
 make.alias("r", "run")
 
+make.recipe{ name = "example", desc = "recognize a simulated double tap without hardware",
+             run = function() sh.cargo("run", "--locked", "--example", "main") end }
+
 make.recipe{ name = "test", desc = "the suite",
-             run = function() sh.cargo("test", "--all-targets") end }
+             run = function() sh.cargo("test", "--locked", "--all-targets") end }
 make.alias("t", "test")
 
+make.recipe{ name = "test-handoff-boundary", desc = "bounded evdev fanout-prefix and ownership models",
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "linux::handoff::")
+               sh.cargo("test", "--locked", "--lib", "linux::ingress::")
+             end }
+
+make.recipe{ name="test-hotplug-discovery",desc="descriptor-bound metadata admission and private filesystem replacement models",
+             run=function() sh.cargo("test","--locked","--lib","linux::discovery::tests::") end }
+
+make.recipe{ name="test-virtual-publication",desc="nonce-bound virtual lifetimes, processed metadata and stale consumer receipts",
+             run=function()
+               sh.cargo("test","--locked","--lib","kernel::tests::")
+               sh.cargo("test","--locked","--lib","transport::tests::")
+               sh.cargo("test","--locked","--lib","linux::discovery::tests::")
+             end }
+
+make.recipe{ name="test-native-preparation",desc="published native descriptor binding and refusal before unproven takeover",
+             run=function() sh.cargo("test","--locked","--lib","route_worker::tests::preparation::") end }
+
+make.recipe{ name="test-axis-fuzz",desc="bounded axis-filter counterexamples; no device access",
+             run=function() sh.cargo("test","--locked","--lib","kernel::tests::fuzz::") end }
+
+make.recipe{ name="test-native-geometry",desc="native slot/axis preflight and private publication refusal; no device access",
+             run=function() sh.cargo("test","--locked","--lib","kernel::tests::geometry::") end }
+
+make.recipe{ name="test-cli-output",desc="structured CLI diagnostics and deterministic closed-output handling",
+             run=function() sh.cargo("test","--locked","--test","cli","t04_") end }
+
+make.recipe{ name="test-inventory",desc="real private-file inventory failures and JSON/text output; no device access",
+             run=function() sh.cargo("test","--locked","--lib","linux::inventory_tests::") end }
+
+make.recipe{ name = "test-suspend-epoch", desc = "suspend-sensitive process clocks and native IO/reaping gates",
+             run = function() sh.cargo("test", "--locked", "--lib", "process_clock::tests::") end }
+
+make.recipe{ name = "test-sleep-watch", desc = "authoritative sleep-provider lifecycle and private bus models",
+             run = function() sh.cargo("test", "--locked", "--lib", "sleep_watch::tests::") end }
+
+make.recipe{ name="build-root-sleep-watch",desc="build user-launched delay-only root probe without running it",
+             run=function()
+               sh.mkdir("-p","target/root-sleep-watch")
+               assert(oslo.run{"nix","--option","eval-cache","false","--extra-experimental-features","nix-command flakes","--max-jobs","1","--cores","2","build","--no-write-lock-file","--out-link",project_root().."/target/root-sleep-watch/probe",".#root-sleep-watch-test"}.ok,"root sleep probe build failed")
+             end }
+
+make.recipe{ name="test-sleep-watch-library",desc="unprivileged protected library ABI without system bus access",
+             deps={"build-root-sleep-watch"},
+             run=function() assert(oslo.run{project_root().."/target/root-sleep-watch/probe/bin/prek-root-sleep-watch-test","--check-library"}.ok,"protected sleep library preflight failed") end }
+
+make.recipe{ name = "test-session-reconnect", desc = "same-login native agent re-execution, bounds and termination",
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "session_launcher::tests::")
+               sh.cargo("test", "--locked", "--test", "session_launcher")
+             end }
+
+make.recipe{ name = "test-routed-replay", desc = "offline downstream ownership, writes and recovery",
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "replay::routed::")
+               sh.cargo("test", "--locked", "--test", "cli", "routed_replay")
+               sh.cargo("test", "--locked", "--lib", "lua::replay::tests::routed_")
+             end }
+
+make.recipe{ name = "test-custom-replay", desc = "deterministic source-bound custom offline replay",
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "replay::configured::")
+               sh.cargo("test", "--locked", "--lib", "lua::replay::tests::")
+               sh.cargo("test", "--locked", "--test", "cli", "replay")
+             end }
+
+make.recipe{ name = "test-custom-chains", desc = "private native custom-scope and ticket-deadline checks",
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "routing::tests::custom::chains::")
+               sh.cargo("test", "--locked", "--lib", "recognition::tests::native_ticket_deadline")
+             end }
+
+make.recipe{ name = "test-composed-worker", desc = "complete composed native plans through sole-worker commands",
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "route_worker::tests::recognizers::composed::")
+               sh.cargo("test", "--locked", "--lib", "config::recognizer_walk_tests::coordinated_")
+               sh.cargo("test", "--locked", "--lib", "service::rule_control::tests::composed_native_")
+               sh.cargo("test", "--locked", "--lib", "service::rule_control::tests::a_public_flat_")
+             end }
+
+make.recipe{ name = "test-composition", desc = "native sequence routing and recursive recognizer approval",
+             deps = { "test-custom-chains", "test-composed-worker" },
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "rules::tests::composition::")
+               sh.cargo("test", "--locked", "--lib", "routing::tests::sequence::")
+               sh.cargo("test", "--locked", "--lib", "config::recognizer_walk_tests::")
+               sh.cargo("test", "--locked", "--lib", "lua::recognizers::constructor_tests::nested_native_declarations")
+               sh.cargo("test", "--locked", "--lib", "recognition::tests::native_touch_continuation")
+               sh.cargo("test", "--locked", "--lib", "lua::recognizers::tests::an_initial_native_touch_timer")
+               sh.cargo("test", "--locked", "--lib", "gestures::tests::native_owned_held_contacts")
+               sh.cargo("test", "--locked", "--lib", "router::tests::chain::")
+             end }
+
+make.recipe{ name = "test-composed-source", desc = "public source, broker catalogs and composed replay admission",
+             deps = { "test-composed-worker", "test-custom-replay" },
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "lua::recognizers::constructor_tests::source_constructor_compiles_nested_")
+               sh.cargo("test", "--locked", "--lib", "service::source::tests::")
+               sh.cargo("test", "--locked", "--lib", "service::recognizers::tests::composed_source_")
+             end }
+
+make.recipe{
+  name = "test-routing-helper",
+  desc = "test sole-worker callbacks with the real unprivileged Lua helper",
+  deps = { "build" },
+  run = function()
+    local binary = project_root() .. "/target/debug/" .. NAME
+    local tested = oslo.run{ "env", "PREK_TEST_LUA_BINARY=" .. binary,
+      "cargo", "test", "--locked", "--lib",
+      "route_worker::tests::recognizers::actual::supervised_callbacks_cross_the_sole_worker_protocol_with_native_ownership",
+      "--", "--exact", "--ignored", "--test-threads=1", capture = true }
+    io.write(tested.out or "")
+    io.stderr:write(tested.err or "")
+    assert(tested.ok and (tested.out or ""):find("test result: ok. 1 passed;", 1, true),
+           "native routing helper test failed or selected no case")
+  end,
+}
+
 make.recipe{ name = "test-all", desc = "the suite, with every feature on",
-             run = function() sh.cargo("test", "--all-targets", "--all-features") end }
+             run = function() sh.cargo("test", "--locked", "--all-targets", "--all-features") end }
+
+make.recipe{ name="test-lua-native-values", desc="expanded Lua host values, bounded decoding and pure configuration validation; no devices",
+             run=function()
+               for _,args in ipairs({{"cargo","test","--locked","--lib","lua::native_values"},
+                                    {"cargo","test","--locked","--lib","lua::replay::tests::aliased_and_cyclic_configuration_cannot_expand_unbounded_native_state"},
+                                    {"cargo","test","--locked","--test","cli","t88_"},
+                                    {"cargo","test","--locked","--test","cli","lua_native_values"}}) do
+                 args.capture=true
+                 local tested=oslo.run(args)
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"native Lua value gate failed or selected no tests")
+               end
+             end }
+
+make.recipe{ name="test-lua-tasks", desc="owned coroutine scheduling, joining and cancellation; no devices",
+             run=function()
+               for _,args in ipairs({{"cargo","test","--locked","--lib","lua::tasks"}, {"cargo","test","--locked","--test","lua_session","task"}}) do
+                 args.capture=true
+                 local tested=oslo.run(args)
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"Lua task gate failed or selected no tests")
+               end
+             end }
+
+make.recipe{ name="test-lua-api", desc="live Lua bindings, manifest, editor stubs and reference agree (T85); every shipped example checks (T86); invalid rules name their index, id and statement (T87); isolated compiler limits (T88); no devices",
+             run=function()
+               for _,args in ipairs({{"cargo","test","--locked","--lib","lua::tests::every_"}, {"cargo","test","--locked","--lib","lua::tests::manifest_exports"}, {"cargo","test","--locked","--lib","lua::tests::invalid_rules"}, {"cargo","test","--locked","--lib","lua_compiler::"},
+                                     {"cargo","test","--locked","--lib","lua::editor"}, {"cargo","test","--locked","--test","cli","t85_"}, {"cargo","test","--locked","--test","cli","t86_"}}) do
+                 args.capture=true
+                 local tested=oslo.run(args)
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"Lua API parity gate failed or selected no tests")
+               end
+             end }
+
+make.recipe{ name="soak-lua", desc="one virtual hour of Lua timers/tasks/events with regenerations; bounded RSS and tick latency (release)",
+             params={{"--seconds",desc="virtual seconds to run (default 3600)"}},
+             run=function(a)
+               local seconds=a.seconds or "3600"
+               assert(seconds:match("^%d+$"),"--seconds must be a whole number")
+               local tested=oslo.run{"env","PREK_SOAK_SECONDS="..seconds,"cargo","test","--locked","--release","--test","lua_soak","--","--ignored","--nocapture",capture=true}
+               io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+               assert(tested.ok and (tested.out or ""):match("running 1 test"),"Lua soak failed or selected no test")
+             end }
+
+make.recipe{ name="soak-routing", desc="one virtual hour each of scoped touch and keyboard routing at 125 Hz; no consumed leaks, bounded RSS and per-frame overhead (release)",
+             params={{"--seconds",desc="virtual seconds to run (default 3600, at least 60)"}},
+             run=function(a)
+               local seconds=a.seconds or "3600"
+               assert(seconds:match("^%d+$") and tonumber(seconds)>=60,"--seconds must be a whole number of at least 60")
+               local tested=oslo.run{"env","PREK_SOAK_SECONDS="..seconds,"cargo","test","--locked","--release","--test","routing_soak","--","--ignored","--nocapture","--test-threads=1",capture=true}
+               io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+               assert(tested.ok and (tested.out or ""):match("running 2 tests"),"routing soak failed or selected no tests")
+             end }
+
+make.recipe{ name="test-lua-lifetimes", desc="disposed subscription and timer capture release; no devices",
+             run=function()
+               local tested=oslo.run{"cargo","test","--locked","--lib","lua::lifetimes::",capture=true}
+               io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+               assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"Lua lifetime gate failed or selected no tests")
+             end }
+
+make.recipe{
+  name = "test-composition-helper",
+  desc = "test private held-touch composition with the real unprivileged Lua helper",
+  deps = { "build" },
+  run = function()
+    local tested = oslo.run{ "env", "PREK_TEST_LUA_BINARY=" .. project_root() .. "/target/debug/" .. NAME,
+      "cargo", "test", "--locked", "--lib",
+      "rules::tests::composition::helper::supervised_retained_touch_handoffs_use_one_native_coordinator",
+      "--", "--exact", "--ignored", "--test-threads=1", capture = true }
+    io.write(tested.out or "")
+    io.stderr:write(tested.err or "")
+    assert(tested.ok and (tested.out or ""):find("test result: ok. 1 passed;", 1, true),
+           "native composition helper test failed or selected no case")
+  end,
+}
+
+make.recipe{
+  name = "test-chain-helper",
+  desc = "test private consuming chains with the real unprivileged Lua helper",
+  deps = { "build" },
+  run = function()
+    local tested = oslo.run{ "env", "PREK_TEST_LUA_BINARY=" .. project_root() .. "/target/debug/" .. NAME,
+      "cargo", "test", "--locked", "--lib",
+      "routing::tests::custom::chains::helper::supervised_custom_steps_use_complete_native_routing_scopes",
+      "--", "--exact", "--ignored", "--test-threads=1", capture = true }
+    io.write(tested.out or "")
+    io.stderr:write(tested.err or "")
+    assert(tested.ok and (tested.out or ""):find("test result: ok. 1 passed;", 1, true),
+           "native chain helper test failed or selected no case")
+  end,
+}
+
+make.recipe{
+  name = "test-composed-worker-helper",
+  desc = "test full worker plan reconstruction with the real unprivileged Lua helper",
+  deps = { "build" },
+  run = function()
+    local tested = oslo.run{ "env", "PREK_TEST_LUA_BINARY=" .. project_root() .. "/target/debug/" .. NAME,
+      "cargo", "test", "--locked", "--lib",
+      "route_worker::tests::recognizers::composed::helper::supervised_composed_plans_survive_real_private_configuration_reconstruction",
+      "--", "--exact", "--ignored", "--test-threads=1", capture = true }
+    io.write(tested.out or "")
+    io.stderr:write(tested.err or "")
+    assert(tested.ok and (tested.out or ""):find("test result: ok. 1 passed;", 1, true),
+           "native composed worker helper test failed or selected no case")
+  end,
+}
+
+make.recipe{
+  name = "test-feedback",
+  desc = "bounded LED relay and independent source-writer models; no device access",
+  run = function()
+    sh.cargo("test", "--locked", "--lib", "linux::feedback::tests", "--", "--test-threads=1")
+    sh.cargo("test", "--locked", "--lib", "linux::reader_buffer_tests::writable_reopen_does_not_share_the_reader_cursor_or_read_access", "--", "--exact")
+  end,
+}
+
+make.recipe{ name = "test-root-routing", desc = "unprivileged kernel-runner receipts and cleanup tests",
+             run = function()
+               sh.python3("-m", "unittest", "discover", "-s", "tests/support", "-p", "test_root_routing.py", "-v")
+               sh.bash("-n", "tests/run-root-routing.sh")
+               sh.shellcheck("tests/run-root-routing.sh")
+               sh.bash("-n", "tests/run-takeover-trial.sh")
+               sh.shellcheck("tests/run-takeover-trial.sh")
+             end }
+
+make.recipe{ name="build-root-routing",desc="build the user-launched kernel runner without running it",
+             run=function()
+               sh.mkdir("-p","target/root-routing")
+               assert(oslo.run{"nix","--option","eval-cache","false","--extra-experimental-features","nix-command flakes","--max-jobs","1","--cores","2","build","--no-write-lock-file","--out-link",project_root().."/target/root-routing/probe",".#root-routing-test"}.ok,"root routing probe build failed")
+             end }
+
+make.recipe{ name="test-key-output",desc="transactional remap and chord ownership, backpressure and retirement; no devices",
+             run=function()
+               sh.cargo("test","--locked","--lib","keys::output::tests")
+               sh.cargo("test","--locked","--lib","kernel::tests::cancelled_key_batch")
+             end }
+
+make.recipe{ name="test-key-worker",desc="scoped key scheduling, repeats and raw-prefix ordering; no devices",
+             run=function()
+               sh.cargo("test","--locked","--lib","keys::worker::tests")
+               sh.cargo("test","--locked","--lib","routing::keys::tests")
+             end }
+
+make.recipe{ name="test-software-worker",desc="private software leases, exact output scopes and real regular-file worker IPC; no devices",
+             run=function()
+               for _,filter in ipairs({"keys::worker::tests::producers","route_worker::keys::tests::producers","route_worker::tests::recognizers::keys::producers"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"software worker gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-key-positions",desc="ordered key edges, original positions and retained cancellation scopes; no devices",
+             run=function()
+               sh.cargo("test","--locked","--lib","rules::edges::tests")
+               sh.cargo("test","--locked","--lib","rules::tests::composition::motion")
+             end }
+
+make.recipe{ name="test-key-provenance",desc="bounded original press evidence across native key recognizers; no devices",
+             run=function()
+               for _,filter in ipairs({"rules::presses::tests","routing::keys::projection::tests"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"key provenance gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-key-admission",desc="event-local timed conditions and exact native/custom parent cancellation; no devices",
+             run=function()
+               for _,filter in ipairs({"rules::presses::tests::admission","routing::tests::custom::chains","rules::tests::composition"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"key admission gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-input-domains",desc="declared custom input lifecycle and mixed key/contact evidence; no devices",
+             run=function()
+               for _,args in ipairs({{"cargo","test","--locked","--lib","rules::presses::tests::domains"},
+                                    {"cargo","test","--locked","--test","lua_session","input_domains_"}}) do
+                 args.capture=true
+                 local tested=oslo.run(args)
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"input domain gate failed or selected no tests")
+               end
+             end }
+
+make.recipe{ name="test-key-participants",desc="exact participants, original-edge sequences and bounded deferred completions; no devices",
+             run=function()
+               for _,filter in ipairs({"rules::presses::tests","keys::tests","routing::tests::custom::chains","rules::tests::composition"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"key participants gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-key-projection",desc="per-press raw-key ownership and complete report projection; no devices",
+             run=function()
+               sh.cargo("test","--locked","--lib","router::keyboard::tests")
+             end }
+
+make.recipe{ name="test-tail-provenance",desc="native original-report snapshots, ticket isolation and shared provenance accounting; no devices",
+             deps={"test-input-domains"},
+             run=function()
+               for _,filter in ipairs({"rules::presses::tests::tails", "rules::custom::tests", "routing::tests::custom"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"tail provenance gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-scoped-touch",desc="native scoped touch claim/join/cancel and ordinary fallback parity; no devices",
+             run=function()
+               local tested=oslo.run{"cargo","test","--locked","--lib","routing::tests::scoped_touch",capture=true}
+               io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+               assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"scoped touch gate failed or selected no tests")
+             end }
+
+make.recipe{ name="test-mixed-arbitration",desc="configured native and custom key/domain ownership and original ticket causality; no devices",
+             run=function()
+               for _,filter in ipairs({"keys::worker::tests::coordinator::mixed", "keys::worker::tests::independence"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"mixed arbitration gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-domain-journal",desc="independent non-key ownership, shared report barriers and domain-private absolute repair; no devices",
+             run=function()
+               for _,filter in ipairs({"router::keyboard::tests::pending::domains", "rules::presses::tests::tails"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"domain journal gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-tail-journal",desc="coherent non-key scopes, atomic key/tail settlement and bounded absolute repair; no devices",
+             run=function()
+               local tested=oslo.run{"cargo","test","--locked","--lib","router::keyboard::tests::pending::tails",capture=true}
+               io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+               assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"tail journal gate failed or selected no tests")
+             end }
+
+make.recipe{ name="test-key-journal",desc="pending press decisions, bounded raw FIFO and fallback cadence; no devices",
+             run=function()
+               for _,filter in ipairs({"router::keyboard::tests::pending","routing::keys::projection::tests","keys::worker::tests::coordinator","routing::keys::ordering"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"key journal gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-key-coordinator",desc="fenced selective routing and shared raw/generated ordering; no devices",
+             run=function()
+               for _,filter in ipairs({"keys::worker::tests::coordinator","keys::worker::tests::independence","routing::keys::ordering","router::keyboard::tests",
+                   "route_worker::keys::tests::coordinator","route_worker::tests::recognizers::keys"}) do
+                 local tested=oslo.run{"cargo","test","--locked","--lib",filter,capture=true}
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"coordinator gate failed or selected no tests: "..filter)
+               end
+             end }
+
+make.recipe{ name="test-native-key-worker",desc="managed generated-output slots, publication replies and native worker policy; no devices",
+             run=function()
+               sh.cargo("test","--locked","--lib","route_worker::keys::tests")
+               sh.cargo("test","--locked","--lib","service::transport_offer::tests")
+               sh.cargo("test","--locked","--lib","route_worker::tests::recognizers::keys")
+               sh.cargo("test","--locked","--lib","linux::owned_service_tests")
+             end }
+
+make.recipe{ name="test-custom-key-arbitration",desc="exact custom key ticket ownership and real supervised Lua output; no devices",
+             run=function()
+               for _,args in ipairs({{"cargo","test","--locked","--lib","rules::custom::tests"},
+                 {"cargo","test","--locked","--lib","keys::worker::tests::coordinator::custom"},
+                 {"cargo","test","--locked","--test","lua_session","native_routing::projected_custom_keys_"}}) do
+                 args.capture=true
+                 local tested=oslo.run(args)
+                 io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+                 assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"custom key gate failed or selected no tests")
+               end
+             end }
+
+make.recipe{ name="test-generated-keyboard",desc="generated keyboard role, publication and readiness models; no devices",
+             run=function()
+               sh.cargo("test","--locked","--lib","keys::native::tests")
+               sh.cargo("test","--locked","--lib","kernel::tests::generated")
+             end }
+
+make.recipe{ name="test-native-managed-model",desc="managed native fixture models, build and inventory only; no devices",
+             run=function()
+               local tested=oslo.run{"cargo","test","--locked","--features","native-test-harness","--lib","route_worker::native_fixture",capture=true}
+               io.stdout:write(tested.out or ""); io.stderr:write(tested.err or "")
+               assert(tested.ok and (tested.out or ""):match("running [1-9]%d* tests?"),"managed fixture models failed or selected no tests")
+               local built=oslo.run{"bash","-c",[[set -euo pipefail
+cargo test --locked --features native-test-harness --test native_managed --no-run --message-format=json | jq -ers '
+  [.[] | select(.reason=="compiler-artifact" and .target.name=="native_managed" and .executable!=null) | .executable] | unique |
+  if length==1 then .[0] else error("expected one managed fixture executable") end'
+]],capture=true}
+               assert(built.ok,"managed fixture build failed: "..(built.err or ""))
+               local executable=(built.out or ""):gsub("%s+$","")
+               local listed=oslo.run{executable,"--inventory",capture=true}
+               local expected='PREK_MANAGED_KEY_WORKER_INVENTORY_V1\n["managed::selective_key_worker"]'
+               assert(listed.ok and (listed.out==expected or listed.out==expected.."\n"),"managed fixture inventory differs: "..string.format("%q",listed.out or ""))
+             end }
 
 make.recipe{ name = "check", desc = "type-check every target",
-             run = function() sh.cargo("check", "--all-targets") end }
+             run = function() sh.cargo("check", "--locked", "--all-targets") end }
+
+make.recipe{ name="update-lock",desc="resolve workspace lockfile while retaining locked external packages",
+             run=function() sh.cargo("update","--workspace") end }
+
+make.recipe{ name = "api-json", desc = "refresh the shipped Lua API manifest",
+             run = function()
+               sh.bash("-c", [[set -euo pipefail
+tmp=$(mktemp docs/.lua-api.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+cargo run --locked -- api --json | jq . > "$tmp"
+mv "$tmp" docs/lua-api.json]])
+             end }
+
+make.recipe{ name = "test-subscription-transfer", desc = "bounded private worker updates and revocation barriers",
+             run = function()
+               sh.cargo("test", "--locked", "--lib", "subscription_transfer::tests::")
+               sh.cargo("test", "--locked", "--lib", "private_subscription_")
+             end }
+
+make.recipe{
+  name = "test-distribution",
+  desc = "unprivileged Nix bundle validation and refusal tests",
+  run = function()
+    sh.python3("-m", "unittest", "discover", "-s", "tests/support", "-p", "test_nix_dist.py", "-v")
+    sh.python3("-m", "unittest", "discover", "-s", "tests/support", "-p", "test_build_tools.py", "-v")
+    sh.bash("-n", "tests/run-rust-gate.sh")
+    sh.shellcheck("tests/run-rust-gate.sh")
+    sh.bash("-n", "tests/run-dist-offline.sh")
+    sh.shellcheck("tests/run-dist-offline.sh")
+    for _, path in ipairs{"tests/run-nix-gate.sh","tests/run-aarch64-build.sh","tests/run-aarch64-exec.sh"} do
+      sh.bash("-n",path)
+      sh.shellcheck(path)
+    end
+    sh.actionlint()
+  end,
+}
+
+make.recipe{
+  name = "verify-msrv",
+  desc = "run the native Rust gate using the declared 1.88 minimum toolchain",
+  run = function()
+    assert(oslo.run{ "env", "CARGO_TARGET_DIR=target/msrv", "nix", "--option", "eval-cache", "false",
+      "--extra-experimental-features", "nix-command flakes", "--max-jobs", "1", "--cores", "2",
+      "develop", "--no-write-lock-file", ".#msrv", "--command", "bash", "tests/run-rust-gate.sh" }.ok,
+      "minimum Rust version gate failed")
+  end,
+}
+
+make.recipe{
+  name = "dist-nix",
+  desc = "build and export the native application as a Nix closure bundle",
+  run = function()
+    local root = project_root()
+    sh.mkdir("-p", root .. "/target/distribution")
+    assert(oslo.run{ "nix", "--option", "eval-cache", "false", "--extra-experimental-features",
+      "nix-command flakes", "--max-jobs", "1", "--cores", "2", "build", "--no-write-lock-file",
+      "--out-link", root .. "/target/distribution/package", ".#default" }.ok, "native package failed")
+    local system = oslo.run{ "nix", "--extra-experimental-features", "nix-command", "eval", "--impure",
+      "--raw", "--expr", "builtins.currentSystem", capture = true }
+    local revision = oslo.run{ "git", "rev-parse", "HEAD", capture = true }
+    assert(system.ok and revision.ok, "distribution metadata unavailable")
+    local arch = (system.out or ""):match("^%s*(.-)%s*$")
+    local args = { "python3", "scripts/nix-dist.py", "export", "--package", root .. "/target/distribution/package",
+      "--replace", "--version", VERSION, "--system", arch, "--revision", (revision.out or ""):match("^%s*(.-)%s*$"),
+      "--output", root .. "/target/distribution/prek-" .. VERSION .. "-" .. arch .. "-nix.tar.gz" }
+    if not oslo.run{ "git", "diff", "--quiet", "HEAD" }.ok then args[#args + 1] = "--dirty" end
+    assert(oslo.run(args).ok, "native closure export failed")
+  end,
+}
 
 make.recipe{ name = "check-all", desc = "type-check every target, every feature",
-             run = function() sh.cargo("check", "--all-targets", "--all-features") end }
+             run = function() sh.cargo("check", "--locked", "--all-targets", "--all-features") end }
+
+make.recipe{
+  name = "test-dist-offline",
+  desc = "import the bundle into an empty isolated store with builders disabled",
+  run = function()
+    assert(oslo.run{ "bash", "tests/run-dist-offline.sh" }.ok, "isolated closure import failed")
+  end,
+}
+
+make.recipe{
+  name = "check-dist-nix",
+  desc = "build every exported native flake check, including installed helper gates",
+  run = function()
+    assert(oslo.run{"bash","tests/run-nix-gate.sh",project_root().."/target/distribution/check"}.ok,"native flake checks failed")
+  end,
+}
 
 make.recipe{ name = "clippy", desc = "clippy, with warnings denied",
              run = function()
-               sh.cargo("clippy", "--all-targets", "--all-features", "--", "-Dwarnings")
+               sh.cargo("clippy", "--locked", "--all-targets", "--all-features", "--", "-Dwarnings")
              end }
 
 make.recipe{
@@ -210,7 +756,7 @@ make.recipe{
   desc = "build the docs, with warnings denied",
   run = function()
     local built = oslo.run{ "env", "RUSTDOCFLAGS=-Dwarnings",
-                            "cargo", "doc", "--all-features", "--no-deps" }
+                            "cargo", "doc", "--locked", "--all-features", "--no-deps" }
     assert(built.ok, "rustdoc failed")
   end,
 }
@@ -230,6 +776,6 @@ make.alias("c", "compile")
 make.recipe{
   name = "verify",
   desc = "the whole local gate",
-  deps = { "fmt-check", "check", "test", "check-all", "test-all", "clippy", "rustdoc" },
+  deps = { "fmt-check", "check-all", "test-all", "test-lua-native-values", "test-lua-api", "test-lua-lifetimes", "test-lua-tasks", "test-key-provenance", "test-key-admission", "test-key-participants", "test-key-journal", "test-tail-provenance", "test-domain-journal", "test-mixed-arbitration", "test-scoped-touch", "test-custom-key-arbitration", "test-software-worker", "test-routing-helper", "test-composition-helper", "test-chain-helper", "test-composed-worker-helper", "test-root-routing", "test-native-managed-model", "test-distribution", "clippy", "rustdoc" },
 }
 make.alias("v", "verify")
